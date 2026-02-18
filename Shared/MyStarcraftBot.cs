@@ -317,10 +317,11 @@ public class MyStarcraftBot : DefaultBWListener
         var baseLocation = _self.GetStartLocation();
         var basePosition = new Position(baseLocation.X * 32, baseLocation.Y * 32);
 
-        // Check for enemy units near base (within 20 tiles for better detection)
+        // Detect enemy combat units near base (within 25 tiles)
         var nearbyEnemies = Game.GetAllUnits()
-            .Where(u => u.GetPlayer().IsEnemy(_self) && 
-                       u.GetPosition().GetDistance(basePosition) < 20 * 32)
+            .Where(u => u.GetPlayer().IsEnemy(_self) &&
+                       !u.GetUnitType().IsBuilding() &&
+                       u.GetPosition().GetDistance(basePosition) < 25 * 32)
             .ToList();
 
         var wasUnderAttack = _isUnderAttack;
@@ -328,19 +329,18 @@ public class MyStarcraftBot : DefaultBWListener
 
         if (_isUnderAttack && !wasUnderAttack)
         {
-            Log($"UNDER ATTACK! {nearbyEnemies.Count} enemy units detected near base!");
-            Log($"Initiating automatic counter-attack with all available forces!");
-            // Automatically counter-attack aggressively
+            Log($"UNDER ATTACK! {nearbyEnemies.Count} enemy units near base!");
             AggressiveDefense();
         }
-        else if (_isUnderAttack)
+        else if (_isUnderAttack && _frameCount % 12 == 0)
         {
-            // Continue defending while under attack
+            // Re-evaluate targets every 12 frames (~0.5s) while under attack
             AggressiveDefense();
         }
         else if (!_isUnderAttack && wasUnderAttack)
         {
-            Log($"Threat eliminated! Base secured. Resuming normal operations.");
+            Log($"Threat eliminated! Base secured.");
+            _attackEventLogged = false; // allow logging next attack wave
         }
     }
 
@@ -530,61 +530,62 @@ public class MyStarcraftBot : DefaultBWListener
     {
         if (Game == null || _self == null) return;
 
+        // Don't interfere when counter-attack is handling things
+        if (_isUnderAttack) return;
+
         var military = _self.GetUnits()
-            .Where(u => u.GetUnitType().CanAttack() && 
-                       !u.GetUnitType().IsWorker() && 
+            .Where(u => u.GetUnitType().CanAttack() &&
+                       !u.GetUnitType().IsWorker() &&
                        !u.GetUnitType().IsBuilding())
             .ToList();
 
-        // Priority: Defense - AggressiveDefense already called in CheckForThreats
-        if (_isUnderAttack)
-        {
-            return; // AggressiveDefense handles everything
-        }
+        if (military.Count == 0) return;
 
-        // IMPROVED: Wait for POWERHOUSE army of 20+ before main attack!
-        if (MilitaryCount >= 20 && BotMode.Contains("POWERHOUSE"))
-        {
-            Log($"★★★ LAUNCHING DOMINANT ATTACK with {MilitaryCount} units! ★★★");
-            AttackEnemy();
-            BotMode = "Dominating Enemy";
-        }
-        // Optional early pressure with 12+ units for aggressive strategies
-        else if (MilitaryCount >= 12 && CurrentStrategy == BotStrategy.Aggressive && _frameCount % 600 == 0)
-        {
-            Log($"Aggressive strategy: Early pressure with {MilitaryCount} units!");
-            AttackEnemy();
-        }
+        var baseLocation = _self.GetStartLocation();
+        var basePosition = new Position(baseLocation.X * 32, baseLocation.Y * 32);
 
-        // IMPROVED: Keep military in defensive formation until ready (20+ units)
-        if (MilitaryCount < 20)
+        // Determine attack threshold based on strategy
+        int attackThreshold = CurrentStrategy switch
         {
-            var baseLocation = _self.GetStartLocation();
-            var rallyPoint = new Position(baseLocation.X * 32 + 160, baseLocation.Y * 32 + 160);
+            BotStrategy.Aggressive => 12,
+            BotStrategy.Economic => 20,
+            BotStrategy.Defensive => 20,
+            _ => 16 // Balanced
+        };
 
-            foreach (var unit in military)
+        // AUTO-ATTACK once we cross the threshold
+        if (MilitaryCount >= attackThreshold)
+        {
+            // Send attack wave and keep producing reinforcements
+            if (_frameCount % 480 == 0 || BotMode == "POWERHOUSE")
             {
-                if (unit.IsIdle())
-                {
-                    unit.Move(rallyPoint);
-                }
+                Log($"Launching attack wave: {MilitaryCount} units (threshold: {attackThreshold})");
+                _attackEventLogged = false; // allow re-logging
+                AttackEnemy();
             }
         }
-        // Once we have 20+, group them and prepare for coordinated attack
-        else if (MilitaryCount >= 20)
-        {
-            var baseLocation = _self.GetStartLocation();
-            var attackStagingPoint = new Position(baseLocation.X * 32 + 256, baseLocation.Y * 32 + 256);
 
-            // Group army at staging point before attack
-            foreach (var unit in military)
+        // Idle units attack-move to rally point near base entrance
+        // Use attack-move (not Move) so they fight anything they encounter
+        var rallyPoint = new Position(
+            Math.Clamp(baseLocation.X * 32 + 192, 0, Game.MapWidth() * 32 - 1),
+            Math.Clamp(baseLocation.Y * 32 + 192, 0, Game.MapHeight() * 32 - 1));
+
+        foreach (var unit in military)
+        {
+            if (unit.IsIdle())
             {
-                if (unit.IsIdle() && unit.GetPosition().GetDistance(attackStagingPoint) > 5 * 32)
-                {
-                    unit.Move(attackStagingPoint);
-                }
+                unit.Attack(rallyPoint);
             }
         }
+
+        // Update mode display
+        if (MilitaryCount >= 20)
+            BotMode = "POWERHOUSE";
+        else if (MilitaryCount >= attackThreshold)
+            BotMode = "Ready to Attack";
+        else
+            BotMode = $"Building Army ({MilitaryCount}/{attackThreshold})";
     }
 
     private void ExecuteCommand()
@@ -879,11 +880,11 @@ public class MyStarcraftBot : DefaultBWListener
         var supplyType = GetSupplyType();
         if (supplyType == null) return;
 
-        // Check if already building supply
-        var buildingSupply = _self.GetUnits()
-            .Any(u => u.GetUnitType() == supplyType.Value && !u.IsCompleted());
+        // Allow up to 2 supply buildings under construction at the same time
+        var supplyBeingBuilt = _self.GetUnits()
+            .Count(u => u.GetUnitType() == supplyType.Value && !u.IsCompleted());
         
-        if (buildingSupply) return;
+        if (supplyBeingBuilt >= 2) return;
 
         if (_race == Race.Zerg && supplyType == UnitType.Zerg_Overlord)
         {
@@ -921,11 +922,11 @@ public class MyStarcraftBot : DefaultBWListener
         var buildingType = GetProductionBuildingType();
         if (buildingType == null || !CanAfford(buildingType.Value)) return;
 
-        // Check if already building one
-        var buildingProduction = _self.GetUnits()
-            .Any(u => u.GetUnitType() == buildingType.Value && !u.IsCompleted());
+        // Allow up to 2 production buildings under construction simultaneously
+        var alreadyBuilding = _self.GetUnits()
+            .Count(u => u.GetUnitType() == buildingType.Value && !u.IsCompleted());
         
-        if (buildingProduction) return;
+        if (alreadyBuilding >= 2) return;
 
         var builder = _self.GetUnits()
             .Where(u => u.GetUnitType().IsWorker() && (u.IsIdle() || u.IsGatheringMinerals()))
@@ -958,11 +959,9 @@ public class MyStarcraftBot : DefaultBWListener
     {
         if (Game == null || _self == null) return;
 
-        BotMode = "★ ATTACKING - DESTROY ENEMY ★";
-
         var military = _self.GetUnits()
-            .Where(u => u.GetUnitType().CanAttack() && 
-                       !u.GetUnitType().IsWorker() && 
+            .Where(u => u.GetUnitType().CanAttack() &&
+                       !u.GetUnitType().IsWorker() &&
                        !u.GetUnitType().IsBuilding())
             .ToList();
 
@@ -972,15 +971,9 @@ public class MyStarcraftBot : DefaultBWListener
             return;
         }
 
-        // IMPROVED: Only attack with 20+ units for dominant force
-        if (military.Count < 20)
-        {
-            Log($"Attack delayed: Need 20+ units (have {military.Count}). Building more forces...");
-            BotMode = "Building Attack Force";
-            return;
-        }
+        BotMode = "ATTACKING";
 
-        // Log attack event only once per attack wave
+        // Log attack event once per wave
         if (!_attackEventLogged)
         {
             LogAttackEvent(military.Count);
@@ -988,43 +981,29 @@ public class MyStarcraftBot : DefaultBWListener
             HasSentAttack = true;
         }
 
-        // IMPROVED: Smart target selection
-        var enemies = Game.GetAllUnits().Where(u => u.GetPlayer().IsEnemy(_self)).ToList();
-        
-        // Priority: 1) Production buildings 2) Military units 3) Workers 4) Other buildings
-        var target = enemies
-            .OrderBy(e => e.GetUnitType().IsBuilding() ?
-                        (e.GetUnitType().CanProduce() ? 1 : 4) : // Production first, other buildings last
-                        (e.GetUnitType().IsWorker() ? 3 : 2)) // Military second, workers third
-            .ThenBy(e => e.GetHitPoints())
-            .FirstOrDefault();
+        // Determine attack-move destination
+        Position attackTarget;
 
-        if (target != null)
+        if (EnemyLocationDiscovered && EnemyBaseLocation != null)
         {
-            Log($"★★★ ATTACKING {target.GetUnitType()} with {military.Count} units! ★★★");
-            foreach (var unit in military)
-            {
-                unit.Attack(target);
-            }
+            attackTarget = new Position(EnemyBaseLocation.Value.X * 32, EnemyBaseLocation.Value.Y * 32);
         }
         else
         {
-            // If no visible enemies, attack-move to enemy base
-            var enemyStartLocations = Game.GetStartLocations()
-                .Where(loc => loc != _self.GetStartLocation())
-                .ToList();
+            var enemyStart = Game.GetStartLocations()
+                .FirstOrDefault(loc => loc != _self.GetStartLocation());
 
-            if (enemyStartLocations.Count > 0)
-            {
-                var targetLocation = EnemyLocationDiscovered && EnemyBaseLocation != null ?
-                    EnemyBaseLocation.Value : enemyStartLocations.First();
-                var position = new Position(targetLocation.X * 32, targetLocation.Y * 32);
-                Log($"★★★ Attack-moving {military.Count} units to enemy base: {position} ★★★");
-                foreach (var unit in military)
-                {
-                    unit.Attack(position);
-                }
-            }
+            if (enemyStart == default) return;
+            attackTarget = new Position(enemyStart.X * 32, enemyStart.Y * 32);
+        }
+
+        Log($"Attacking with {military.Count} units toward {attackTarget}");
+
+        // KEY FIX: Attack-move to the enemy base POSITION.
+        // This makes every unit auto-acquire and kill anything it encounters on the way.
+        foreach (var unit in military)
+        {
+            unit.Attack(attackTarget);
         }
     }
 
@@ -1032,66 +1011,50 @@ public class MyStarcraftBot : DefaultBWListener
     {
         if (Game == null || _self == null) return;
 
-        BotMode = "Defending - Strategic Retreat";
+        BotMode = "Defending";
 
         var military = _self.GetUnits()
-            .Where(u => u.GetUnitType().CanAttack() && 
-                       !u.GetUnitType().IsWorker() && 
+            .Where(u => u.GetUnitType().CanAttack() &&
+                       !u.GetUnitType().IsWorker() &&
                        !u.GetUnitType().IsBuilding())
             .ToList();
 
         var baseLocation = _self.GetStartLocation();
         var basePosition = new Position(baseLocation.X * 32, baseLocation.Y * 32);
 
-        // IMPROVED: HIDE WORKERS when in defense mode!
-        var workers = _self.GetUnits()
-            .Where(u => u.GetUnitType().IsWorker())
+        // Workers keep mining - economy must not stop!
+        // Only pull workers if enemy is literally in the mineral line
+        var enemiesInMineralLine = Game.GetAllUnits()
+            .Where(u => u.GetPlayer().IsEnemy(_self) &&
+                       !u.GetUnitType().IsBuilding() &&
+                       u.GetPosition().GetDistance(basePosition) < 6 * 32)
             .ToList();
 
-        // Move workers to safer location (away from frontline)
-        var safePoint = new Position(baseLocation.X * 32 - 200, baseLocation.Y * 32 - 200);
-        int workersHidden = 0;
-        foreach (var worker in workers)
+        if (enemiesInMineralLine.Count > 0 && military.Count < enemiesInMineralLine.Count)
         {
-            // Only hide workers that are gathering, not building
-            if (worker.IsGatheringMinerals() || worker.IsGatheringGas())
+            // Only pull nearby idle/mining workers as emergency
+            var nearbyWorkers = _self.GetUnits()
+                .Where(u => u.GetUnitType().IsWorker() &&
+                           u.GetPosition().GetDistance(basePosition) < 8 * 32)
+                .Take(4)
+                .ToList();
+
+            var enemyCenter = new Position(
+                (int)enemiesInMineralLine.Average(e => e.GetPosition().X),
+                (int)enemiesInMineralLine.Average(e => e.GetPosition().Y));
+
+            foreach (var worker in nearbyWorkers)
             {
-                worker.Move(safePoint);
-                workersHidden++;
+                worker.Attack(enemyCenter);
             }
         }
-        if (workersHidden > 0 && _frameCount % 240 == 0)
+
+        // Attack-move military to base to intercept any threats
+        foreach (var unit in military)
         {
-            Log($"Hiding {workersHidden} workers from enemy!");
-        }
-
-        // Find nearest enemy
-        var nearbyEnemies = Game.GetAllUnits()
-            .Where(u => u.GetPlayer().IsEnemy(_self) && 
-                       u.GetPosition().GetDistance(basePosition) < 20 * 32)
-            .OrderBy(e => e.GetPosition().GetDistance(basePosition))
-            .ToList();
-
-        if (nearbyEnemies.Count > 0)
-        {
-            var target = nearbyEnemies.First();
-            Log($"Defending against {target.GetUnitType()}! Engaging with {military.Count} units!");
-
-            foreach (var unit in military)
+            if (unit.IsIdle())
             {
-                unit.Attack(target);
-            }
-        }
-        else
-        {
-            // Position military at defensive chokepoint
-            var defensivePosition = new Position(baseLocation.X * 32 + 100, baseLocation.Y * 32 + 100);
-            foreach (var unit in military)
-            {
-                if (unit.IsIdle())
-                {
-                    unit.Move(defensivePosition);
-                }
+                unit.Attack(basePosition);
             }
         }
     }
@@ -1100,64 +1063,58 @@ public class MyStarcraftBot : DefaultBWListener
     {
         if (Game == null || _self == null) return;
 
-        BotMode = "⚔️ COUNTER-ATTACK MODE ⚔️";
+        BotMode = "COUNTER-ATTACK";
 
         var baseLocation = _self.GetStartLocation();
         var basePosition = new Position(baseLocation.X * 32, baseLocation.Y * 32);
 
-        // Get ALL military units for AGGRESSIVE counter-attack
         var military = _self.GetUnits()
-            .Where(u => u.GetUnitType().CanAttack() && 
-                       !u.GetUnitType().IsWorker() && 
+            .Where(u => u.GetUnitType().CanAttack() &&
+                       !u.GetUnitType().IsWorker() &&
                        !u.GetUnitType().IsBuilding())
             .ToList();
 
-        // Find ALL nearby enemy units (expanded detection range)
+        // Find all enemy units near our base
         var nearbyEnemies = Game.GetAllUnits()
-            .Where(u => u.GetPlayer().IsEnemy(_self) && 
-                       u.GetPosition().GetDistance(basePosition) < 30 * 32) // Wider detection
+            .Where(u => u.GetPlayer().IsEnemy(_self) &&
+                       u.GetPosition().GetDistance(basePosition) < 30 * 32)
             .ToList();
 
         if (nearbyEnemies.Count == 0) return;
 
-        // IMPROVED: Prioritize targets strategically
-        // Priority: 1) Enemy military 2) Workers 3) Production buildings 4) Other buildings
-        var prioritizedEnemies = nearbyEnemies
-            .OrderBy(e => e.GetUnitType().IsBuilding() ? 
-                         (e.GetUnitType().CanProduce() ? 3 : 4) : // Production=3, Other=4
-                         (e.GetUnitType().IsWorker() ? 2 : 1)) // Military=1, Worker=2
-            .ThenBy(e => e.GetPosition().GetDistance(basePosition))
-            .ToList();
+        // Calculate the centroid of all nearby enemies
+        int avgX = (int)nearbyEnemies.Average(e => e.GetPosition().X);
+        int avgY = (int)nearbyEnemies.Average(e => e.GetPosition().Y);
+        var enemyCentroid = new Position(avgX, avgY);
 
-        var primaryTarget = prioritizedEnemies.First();
-
-        Log($"⚔️ COUNTER-ATTACKING {nearbyEnemies.Count} enemies! Focus: {primaryTarget.GetUnitType()} ⚔️");
-
-        // AGGRESSIVE COUNTER: All military attacks immediately!
-        foreach (var unit in military)
+        if (_frameCount % 120 == 0)
         {
-            unit.Attack(primaryTarget);
+            Log($"COUNTER-ATTACK: {military.Count} army vs {nearbyEnemies.Count} enemies");
         }
 
-        // IMPROVED: Worker defense - only if base is in CRITICAL danger
-        var criticalThreat = nearbyEnemies.Count(e => !e.GetUnitType().IsWorker() && !e.GetUnitType().IsBuilding());
-        bool baseInDanger = criticalThreat > 0 && primaryTarget.GetPosition().GetDistance(basePosition) < 10 * 32;
-        
-        if (baseInDanger && military.Count < criticalThreat)
+        // KEY FIX: Use attack-move toward the enemy cluster, NOT attack a single unit.
+        // Attack-move makes each unit auto-acquire and fight the closest enemy it encounters.
+        foreach (var unit in military)
         {
-            var workers = _self.GetUnits()
-                .Where(u => u.GetUnitType().IsWorker())
-                .OrderBy(w => w.GetPosition().GetDistance(primaryTarget.GetPosition()))
-                .Take(Math.Min(5, criticalThreat)) // Send 5 workers max
+            if (unit.IsIdle() || unit.GetPosition().GetDistance(enemyCentroid) > 5 * 32)
+            {
+                unit.Attack(enemyCentroid);
+            }
+        }
+
+        // Emergency worker defense only when heavily outnumbered and enemies inside mineral line
+        var combatEnemies = nearbyEnemies.Count(e => !e.GetUnitType().IsWorker());
+        if (combatEnemies > military.Count && nearbyEnemies.Any(e => e.GetPosition().GetDistance(basePosition) < 8 * 32))
+        {
+            var idleWorkers = _self.GetUnits()
+                .Where(u => u.GetUnitType().IsWorker() && (u.IsIdle() || u.IsGatheringMinerals()))
+                .OrderBy(w => w.GetPosition().GetDistance(enemyCentroid))
+                .Take(4)
                 .ToList();
 
-            if (workers.Count > 0)
+            foreach (var worker in idleWorkers)
             {
-                Log($"⚠️ CRITICAL! {workers.Count} workers joining counter-attack! ⚠️");
-                foreach (var worker in workers)
-                {
-                    worker.Attack(primaryTarget);
-                }
+                worker.Attack(enemyCentroid);
             }
         }
     }
@@ -1293,37 +1250,103 @@ public class MyStarcraftBot : DefaultBWListener
         var expansionType = GetExpansionBuildingType();
         if (expansionType == null || !CanAfford(expansionType.Value)) return;
 
-        // Find expansion location
+        // Find expansion location near mineral patches, NOT enemy start locations
         if (_expansionLocation == null)
         {
-            var startLocations = Game.GetStartLocations().ToList();
             var myStart = _self.GetStartLocation();
+            var myPosition = new Position(myStart.X * 32, myStart.Y * 32);
 
-            // Find closest expansion (not our starting location)
-            var expansionLoc = startLocations
+            // Find mineral clusters that are far from our base but not at enemy start
+            var enemyStarts = Game.GetStartLocations()
                 .Where(loc => loc != myStart)
-                .OrderBy(loc => loc.GetDistance(myStart))
-                .FirstOrDefault();
+                .Select(loc => new Position(loc.X * 32, loc.Y * 32))
+                .ToList();
 
-            if (expansionLoc == null || !expansionLoc.IsValid(Game))
+            // Find resource depots (bases) we already own to avoid expanding on top of them
+            var ownedBasePositions = _self.GetUnits()
+                .Where(u => u.GetUnitType().IsResourceDepot())
+                .Select(u => u.GetPosition())
+                .ToList();
+
+            // Look for mineral clusters away from our base
+            var mineralFields = Game.GetMinerals()
+                .Where(m => m.GetResources() > 0)
+                .ToList();
+
+            // Group minerals into clusters by proximity
+            var visited = new HashSet<int>();
+            TilePosition? bestExpansion = null;
+            double bestDistance = double.MaxValue;
+
+            foreach (var mineral in mineralFields)
             {
-                Log("Could not find valid expansion location");
-                return;
+                if (visited.Contains(mineral.GetID())) continue;
+
+                var clusterPos = mineral.GetPosition();
+                // Skip minerals too close to our base (within 20 tiles = already at our main)
+                if (clusterPos.GetDistance(myPosition) < 20 * 32) continue;
+
+                // Skip minerals too close to enemy starts (within 15 tiles = too dangerous)
+                if (enemyStarts.Any(ep => clusterPos.GetDistance(ep) < 15 * 32)) continue;
+
+                // Skip if we already have a base there
+                if (ownedBasePositions.Any(bp => clusterPos.GetDistance(bp) < 15 * 32)) continue;
+
+                // Mark nearby minerals as part of this cluster
+                foreach (var other in mineralFields)
+                {
+                    if (other.GetPosition().GetDistance(clusterPos) < 10 * 32)
+                        visited.Add(other.GetID());
+                }
+
+                // Pick the closest valid mineral cluster
+                var dist = clusterPos.GetDistance(myPosition);
+                if (dist < bestDistance)
+                {
+                    bestDistance = dist;
+                    bestExpansion = mineral.GetTilePosition();
+                }
             }
 
-            _expansionLocation = expansionLoc;
+            if (bestExpansion == null)
+            {
+                // Fallback: use closest start location that isn't ours
+                var fallback = Game.GetStartLocations()
+                    .Where(loc => loc != myStart)
+                    .OrderBy(loc => loc.GetDistance(myStart))
+                    .FirstOrDefault();
+
+                if (fallback == default || !fallback.IsValid(Game))
+                {
+                    Log("Could not find valid expansion location");
+                    return;
+                }
+                bestExpansion = fallback;
+            }
+
+            _expansionLocation = bestExpansion;
+        }
+
+        // Find the best build tile near the expansion mineral cluster
+        var targetTile = Game.GetBuildLocation(expansionType.Value, _expansionLocation.Value, 64, expansionType.Value.RequiresCreep());
+        if (targetTile == null || !targetTile.IsValid(Game))
+        {
+            Log("Could not find valid build tile for expansion");
+            _expansionLocation = null; // reset and try again next time
+            return;
         }
 
         var builder = _self.GetUnits()
             .Where(u => u.GetUnitType().IsWorker() && (u.IsIdle() || u.IsGatheringMinerals()))
+            .OrderBy(u => u.GetDistance(new Position(targetTile.X * 32, targetTile.Y * 32)))
             .FirstOrDefault();
 
-        if (builder == null || _expansionLocation == null) return;
+        if (builder == null) return;
 
-        builder.Build(expansionType.Value, _expansionLocation.Value);
+        builder.Build(expansionType.Value, targetTile);
         _hasExpanded = true;
         BotMode = "Expanding!";
-        Log($"Building expansion {expansionType.Value} at {_expansionLocation}");
+        Log($"Building expansion {expansionType.Value} at {targetTile}");
         LogExpansionEvent();
     }
     // Researches at least 2 upgrades for military units to increase combat effectiveness
@@ -1472,13 +1495,13 @@ public class MyStarcraftBot : DefaultBWListener
     {
         if (Game == null || _self == null) return;
 
-        // Check defense target based on strategy
+        // Use the same target as ManageDefensiveStructures
         int defenseTarget = CurrentStrategy switch
         {
             BotStrategy.Defensive => 5,
-            BotStrategy.Economic => 2,
-            BotStrategy.Aggressive => 1,
-            _ => 3
+            BotStrategy.Economic => 3,
+            BotStrategy.Aggressive => 2,
+            _ => 4
         };
 
         if (_defensiveBuildingsBuilt >= defenseTarget) return;
