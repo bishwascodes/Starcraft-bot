@@ -9,11 +9,12 @@ namespace MauiApp.ViewModels;
 /// <summary>
 /// ViewModel for the Dashboard page showing live match monitoring
 /// </summary>
-public partial class DashboardViewModel : ObservableObject
+public partial class DashboardViewModel : ObservableObject, IDisposable
 {
     private readonly IBotApiService _botApiService;
     private readonly ISimpleMatchRepository _matchRepository;
     private System.Timers.Timer? _refreshTimer;
+    private bool _isDisposed;
 
     [ObservableProperty]
     private BotStateModel _botState = new();
@@ -34,7 +35,7 @@ public partial class DashboardViewModel : ObservableObject
 
         // Don't start timer in constructor - start when page appears
         _refreshTimer = new System.Timers.Timer(2000);
-        _refreshTimer.Elapsed += async (s, e) => await RefreshBotStateAsync();
+        _refreshTimer.Elapsed += OnTimerElapsed;
     }
 
     [RelayCommand]
@@ -48,11 +49,20 @@ public partial class DashboardViewModel : ObservableObject
     private void PageDisappearing()
     {
         StopTimer();
+        Dispose();
+    }
+
+    private async void OnTimerElapsed(object? sender, System.Timers.ElapsedEventArgs e)
+    {
+        await RefreshBotStateAsync();
     }
 
     public void StartTimer()
     {
-        _refreshTimer?.Start();
+        if (!_isDisposed)
+        {
+            _refreshTimer?.Start();
+        }
     }
 
     public void StopTimer()
@@ -166,7 +176,17 @@ public partial class DashboardViewModel : ObservableObject
 
     public void Dispose()
     {
-        _refreshTimer?.Stop();
-        _refreshTimer?.Dispose();
+        if (_isDisposed)
+            return;
+
+        _isDisposed = true;
+
+        if (_refreshTimer != null)
+        {
+            _refreshTimer.Stop();
+            _refreshTimer.Elapsed -= OnTimerElapsed;
+            _refreshTimer.Dispose();
+            _refreshTimer = null;
+        }
     }
 }

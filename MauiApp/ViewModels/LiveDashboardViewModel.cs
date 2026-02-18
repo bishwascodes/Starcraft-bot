@@ -6,7 +6,7 @@ using System.Timers;
 
 namespace MauiApp.ViewModels;
 
-public partial class LiveDashboardViewModel : ObservableObject
+public partial class LiveDashboardViewModel : ObservableObject, IDisposable
 {
     private readonly ISignalRService? _signalRService;
     private readonly IMatchApiService? _matchApiService;
@@ -108,6 +108,9 @@ public partial class LiveDashboardViewModel : ObservableObject
             _hasActiveGame = false;
             _lastReceivedFrame = 0;
         });
+        
+        // Dispose to clean up event subscriptions
+        Dispose();
     }
 
     private int _lastReceivedFrame = 0;
@@ -151,10 +154,18 @@ public partial class LiveDashboardViewModel : ObservableObject
 
     private void StartGameMonitoring()
     {
-        _gameCheckTimer = new System.Timers.Timer(3000); // Check every 3 seconds
-        _gameCheckTimer.Elapsed += async (sender, e) => await CheckGameStatusAsync();
-        _gameCheckTimer.AutoReset = true;
+        if (_gameCheckTimer == null)
+        {
+            _gameCheckTimer = new System.Timers.Timer(3000); // Check every 3 seconds
+            _gameCheckTimer.Elapsed += OnTimerElapsed;
+            _gameCheckTimer.AutoReset = true;
+        }
         _gameCheckTimer.Start();
+    }
+
+    private async void OnTimerElapsed(object? sender, ElapsedEventArgs e)
+    {
+        await CheckGameStatusAsync();
     }
 
     private void StopGameMonitoring()
@@ -162,6 +173,7 @@ public partial class LiveDashboardViewModel : ObservableObject
         if (_gameCheckTimer != null)
         {
             _gameCheckTimer.Stop();
+            _gameCheckTimer.Elapsed -= OnTimerElapsed;
             _gameCheckTimer.Dispose();
             _gameCheckTimer = null;
         }
@@ -296,5 +308,18 @@ public partial class LiveDashboardViewModel : ObservableObject
         int minutes = seconds / 60;
         int secs = seconds % 60;
         return $"{minutes}:{secs:D2}";
+    }
+
+    public void Dispose()
+    {
+        // Unsubscribe from SignalR events to prevent memory leaks
+        if (_signalRService != null)
+        {
+            _signalRService.GameStateReceived -= OnGameStateReceived;
+            _signalRService.ConnectionChanged -= OnConnectionChanged;
+        }
+
+        // Stop and dispose timer
+        StopGameMonitoring();
     }
 }

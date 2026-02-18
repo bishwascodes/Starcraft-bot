@@ -18,6 +18,11 @@ public class SignalRService : ISignalRService
     private readonly string _hubUrl;
     private bool _isDisposed;
 
+    // Store handler references for proper cleanup
+    private Func<Exception?, Task>? _reconnectingHandler;
+    private Func<string?, Task>? _reconnectedHandler;
+    private Func<Exception?, Task>? _closedHandler;
+
     public bool IsConnected => _hubConnection?.State == HubConnectionState.Connected;
 
     public event EventHandler<GameStateModel>? GameStateReceived;
@@ -47,7 +52,7 @@ public class SignalRService : ISignalRService
             // Dispose existing connection if any
             if (_hubConnection != null)
             {
-                await _hubConnection.DisposeAsync();
+                await CleanupHubConnectionAsync();
             }
 
             _hubConnection = new HubConnectionBuilder()
@@ -67,7 +72,8 @@ public class SignalRService : ISignalRService
                 }
             });
 
-            _hubConnection.Reconnecting += (error) =>
+            // Store handler references for cleanup
+            _reconnectingHandler = (error) =>
             {
                 try
                 {
@@ -80,7 +86,7 @@ public class SignalRService : ISignalRService
                 return Task.CompletedTask;
             };
 
-            _hubConnection.Reconnected += async (connectionId) =>
+            _reconnectedHandler = async (connectionId) =>
             {
                 try
                 {
@@ -93,7 +99,7 @@ public class SignalRService : ISignalRService
                 }
             };
 
-            _hubConnection.Closed += (error) =>
+            _closedHandler = (error) =>
             {
                 try
                 {
@@ -105,6 +111,10 @@ public class SignalRService : ISignalRService
                 }
                 return Task.CompletedTask;
             };
+
+            _hubConnection.Reconnecting += _reconnectingHandler;
+            _hubConnection.Reconnected += _reconnectedHandler;
+            _hubConnection.Closed += _closedHandler;
 
             await _hubConnection.StartAsync();
             await SubscribeToUpdatesAsync();
@@ -121,20 +131,39 @@ public class SignalRService : ISignalRService
     {
         if (_hubConnection != null && !_isDisposed)
         {
-            try
-            {
-                await _hubConnection.StopAsync();
-                await _hubConnection.DisposeAsync();
-            }
-            catch
-            {
-                // Ignore disconnect errors
-            }
-            finally
-            {
-                _hubConnection = null;
-                ConnectionChanged?.Invoke(this, false);
-            }
+            await CleanupHubConnectionAsync();
+        }
+    }
+
+    private async Task CleanupHubConnectionAsync()
+    {
+        if (_hubConnection == null)
+            return;
+
+        try
+        {
+            // Unsubscribe from events to prevent memory leaks
+            if (_reconnectingHandler != null)
+                _hubConnection.Reconnecting -= _reconnectingHandler;
+            if (_reconnectedHandler != null)
+                _hubConnection.Reconnected -= _reconnectedHandler;
+            if (_closedHandler != null)
+                _hubConnection.Closed -= _closedHandler;
+
+            await _hubConnection.StopAsync();
+            await _hubConnection.DisposeAsync();
+        }
+        catch
+        {
+            // Ignore disconnect errors
+        }
+        finally
+        {
+            _hubConnection = null;
+            _reconnectingHandler = null;
+            _reconnectedHandler = null;
+            _closedHandler = null;
+            ConnectionChanged?.Invoke(this, false);
         }
     }
 

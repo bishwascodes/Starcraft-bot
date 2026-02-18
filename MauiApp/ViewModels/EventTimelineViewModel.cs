@@ -4,14 +4,16 @@ using MauiApp.Collections;
 using MauiApp.Models;
 using MauiApp.Services;
 using System.Collections.ObjectModel;
+using System.Timers;
 
 namespace MauiApp.ViewModels;
 
-public partial class EventTimelineViewModel : ObservableObject
+public partial class EventTimelineViewModel : ObservableObject, IDisposable
 {
     private readonly IEventApiService _eventApiService;
     private readonly IMatchApiService _matchApiService;
     private System.Timers.Timer? _refreshTimer;
+    private bool _isDisposed;
 
     [ObservableProperty]
     private bool _isRefreshing;
@@ -53,7 +55,7 @@ public partial class EventTimelineViewModel : ObservableObject
 
         // Create timer that fires every 2 seconds
         _refreshTimer = new System.Timers.Timer(2000);
-        _refreshTimer.Elapsed += async (s, e) => await LoadEventsAsync();
+        _refreshTimer.Elapsed += OnTimerElapsed;
     }
 
     [RelayCommand]
@@ -273,12 +275,21 @@ public partial class EventTimelineViewModel : ObservableObject
     private void PageDisappearing()
     {
         StopTimer();
+        Dispose();
+    }
+
+    private async void OnTimerElapsed(object? sender, ElapsedEventArgs e)
+    {
+        await LoadEventsAsync();
     }
 
     private void StartTimer()
     {
-        AutoRefreshStatus = "Auto-refresh: Active";
-        _refreshTimer?.Start();
+        if (!_isDisposed)
+        {
+            AutoRefreshStatus = "Auto-refresh: Active";
+            _refreshTimer?.Start();
+        }
     }
 
     private void StopTimer()
@@ -289,7 +300,17 @@ public partial class EventTimelineViewModel : ObservableObject
 
     public void Dispose()
     {
-        _refreshTimer?.Stop();
-        _refreshTimer?.Dispose();
+        if (_isDisposed)
+            return;
+
+        _isDisposed = true;
+        
+        if (_refreshTimer != null)
+        {
+            _refreshTimer.Stop();
+            _refreshTimer.Elapsed -= OnTimerElapsed;
+            _refreshTimer.Dispose();
+            _refreshTimer = null;
+        }
     }
 }
