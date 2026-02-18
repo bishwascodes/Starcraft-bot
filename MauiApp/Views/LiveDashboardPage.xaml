@@ -112,7 +112,7 @@
             <Frame BackgroundColor="{AppThemeBinding Light=#F5F5F5, Dark=#424242}"
                    CornerRadius="10" Padding="15" Margin="0,10,0,0">
                 <HorizontalStackLayout Spacing="10">
-                    <Label Text="Mode:" FontSize="16" VerticalOptions="Center"/>
+                    <Label Text="Strategy Mode:" FontSize="16" VerticalOptions="Center"/>
                     <Label Text="{Binding StrategyMode}" 
                            FontSize="16" FontAttributes="Bold" 
                            VerticalOptions="Center"/>
