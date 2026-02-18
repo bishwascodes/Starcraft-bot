@@ -15,10 +15,16 @@ public interface ISignalRService
     Task DisconnectAsync();
 }
 
+public interface IBotApiService
+{
+    Task<bool> SetStrategyAsync(string strategy);
+}
+
 public class GameEventModel
 {
     public int Id { get; set; }
     public string EventType { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
     public DateTime Timestamp { get; set; }
     public int MatchId { get; set; }
 }

@@ -4,7 +4,7 @@ using Xunit;
 namespace Test;
 
 /// <summary>
-/// Unit tests for HistoryViewModel (Part of 2 points for ViewModels)
+/// Unit tests for HistoryViewModel
 /// Tests data loading, refresh, online/offline status
 /// </summary>
 public class HistoryViewModelTests

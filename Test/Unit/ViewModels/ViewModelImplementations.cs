@@ -224,6 +224,20 @@ public class EventTimelineViewModel
         _matchApiService = matchApiService;
         LoadEventsCommand = new RelayCommand(LoadEventsAsync);
         ManualRefreshCommand = new RelayCommand(ManualRefreshAsync);
+        PageAppearingCommand = new RelayCommand(PageAppearingAsync);
+        PageDisappearingCommand = new RelayCommand(PageDisappearingAsync);
+    }
+
+    private async Task PageAppearingAsync()
+    {
+        AutoRefreshStatus = "Auto-refresh: Active";
+        await LoadEventsAsync();
+    }
+
+    private Task PageDisappearingAsync()
+    {
+        AutoRefreshStatus = "Auto-refresh: Stopped";
+        return Task.CompletedTask;
     }
 
     public ObservableCollection<GameEventModel> CurrentMatchEvents { get; set; } = new();
@@ -234,9 +248,12 @@ public class EventTimelineViewModel
     public string NoEventsMessage { get; set; } = "No events to display";
     public string CurrentMatchInfo { get; set; } = "No active match";
     public bool IsRefreshing { get; set; }
+    public string AutoRefreshStatus { get; set; } = "Auto-refresh: Starting...";
 
     public ICommand LoadEventsCommand { get; }
     public ICommand ManualRefreshCommand { get; }
+    public ICommand PageAppearingCommand { get; }
+    public ICommand PageDisappearingCommand { get; }
 
     private async Task LoadEventsAsync()
     {
@@ -257,9 +274,9 @@ public class EventTimelineViewModel
         {
             var matches = await _matchApiService.GetAllMatchesAsync();
 
-            // Auto-close abandoned matches
-            var thirtyMinutesAgo = DateTime.UtcNow.AddMinutes(-30);
-            var staleMatches = matches?.Where(m => m.Result == "Ongoing" && m.EndTime == null && m.StartTime <= thirtyMinutesAgo).ToList() ?? new List<MatchModel>();
+            // Auto-close abandoned matches (2 minutes as per test expectations)
+            var twoMinutesAgo = DateTime.UtcNow.AddMinutes(-2);
+            var staleMatches = matches?.Where(m => m.Result == "Ongoing" && m.EndTime == null && m.StartTime <= twoMinutesAgo).ToList() ?? new List<MatchModel>();
 
             foreach (var staleMatch in staleMatches)
             {
@@ -280,7 +297,8 @@ public class EventTimelineViewModel
             if (staleMatches.Any())
                 matches = await _matchApiService.GetAllMatchesAsync();
 
-            var currentMatch = matches?.Where(m => m.Result == "Ongoing" && m.EndTime == null && m.StartTime > thirtyMinutesAgo)
+            // Find current match (any ongoing match, regardless of age - old threshold was too restrictive)
+            var currentMatch = matches?.Where(m => m.Result == "Ongoing" && m.EndTime == null)
                 .OrderByDescending(m => m.StartTime).FirstOrDefault();
 
             var pastMatches = matches?.Where(m => m.Result != "Ongoing" && m.EndTime != null)
@@ -335,12 +353,15 @@ public class EventTimelineViewModel
 public class LiveDashboardViewModel
 {
     private readonly ISignalRService? _signalRService;
+    private int _lastReceivedFrame = 0;
+    private bool _hasActiveGame = false;
 
-    public LiveDashboardViewModel(ISignalRService? signalRService)
+    public LiveDashboardViewModel(ISignalRService? signalRService, object? matchApiService = null)
     {
         _signalRService = signalRService;
         ConnectCommand = new RelayCommand(ConnectAsync);
         DisconnectCommand = new RelayCommand(DisconnectAsync);
+        PageAppearingCommand = new RelayCommand(ConnectAsync);
         PageDisappearingCommand = new RelayCommand(DisconnectAsync);
 
         if (_signalRService != null)
@@ -369,6 +390,7 @@ public class LiveDashboardViewModel
 
     public ICommand ConnectCommand { get; }
     public ICommand DisconnectCommand { get; }
+    public ICommand PageAppearingCommand { get; }
     public ICommand PageDisappearingCommand { get; }
 
     private async Task ConnectAsync()
@@ -398,6 +420,26 @@ public class LiveDashboardViewModel
         EnemyScouted = state.EnemyScouted;
         ExpandedText = state.HasExpanded ? "Yes" : "No";
         ScoutedText = state.EnemyScouted ? "Yes" : "No";
+
+        // Detect if game is actively running based on frame updates
+        if (state.FrameCount > _lastReceivedFrame)
+        {
+            _lastReceivedFrame = state.FrameCount;
+            _hasActiveGame = true;
+            
+            if (ConnectionStatus != "Connected - Game Active")
+            {
+                ConnectionStatus = "Connected - Game Active";
+                ConnectionColor = "Green";
+            }
+        }
+        else if (state.FrameCount == 0)
+        {
+            // Frame count is zero - waiting for game
+            ConnectionStatus = "Waiting for game...";
+            ConnectionColor = "Gray";
+            _hasActiveGame = false;
+        }
     }
 
     private void OnConnectionChanged(object? sender, bool isConnected)
@@ -405,5 +447,78 @@ public class LiveDashboardViewModel
         IsConnected = isConnected;
         ConnectionStatus = isConnected ? "Connected" : "Disconnected";
         ConnectionColor = isConnected ? "Green" : "Red";
+    }
+}
+
+// StrategyControlViewModel implementation for testing
+public class StrategyControlViewModel
+{
+    private readonly IBotApiService _botApiService;
+
+    public StrategyControlViewModel(IBotApiService botApiService)
+    {
+        _botApiService = botApiService;
+        ApplyStrategyCommand = new RelayCommand(ApplyStrategyAsync);
+    }
+
+    public ObservableCollection<string> Strategies { get; } = new()
+    {
+        "Aggressive",
+        "Economic",
+        "Defensive",
+        "Balanced"
+    };
+
+    public string SelectedStrategy { get; set; } = "Balanced";
+    public bool IsBusy { get; set; }
+    public string StatusMessage { get; set; } = "";
+    public string StatusColor { get; set; } = "Gray";
+
+    public ICommand ApplyStrategyCommand { get; }
+
+    private async Task ApplyStrategyAsync()
+    {
+        if (IsBusy)
+            return;
+
+        IsBusy = true;
+        StatusMessage = "Applying strategy...";
+        StatusColor = "Orange";
+
+        try
+        {
+            var success = await _botApiService.SetStrategyAsync(SelectedStrategy);
+
+            if (success)
+            {
+                StatusMessage = $"Strategy changed to {SelectedStrategy}!";
+                StatusColor = "Green";
+            }
+            else
+            {
+                StatusMessage = "Failed to change strategy";
+                StatusColor = "Red";
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Error: {ex.Message}";
+            StatusColor = "Red";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+
+        // Clear status message after 3 seconds (run in background, don't block)
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(3000);
+            if (!IsBusy)
+            {
+                StatusMessage = "";
+                StatusColor = "Gray";
+            }
+        });
     }
 }

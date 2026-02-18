@@ -2,21 +2,25 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MauiApp.Models;
 using MauiApp.Services;
+using System.Timers;
 
 namespace MauiApp.ViewModels;
 
 public partial class LiveDashboardViewModel : ObservableObject
 {
     private readonly ISignalRService? _signalRService;
+    private readonly IMatchApiService? _matchApiService;
+    private System.Timers.Timer? _gameCheckTimer;
+    private bool _hasActiveGame;
 
     [ObservableProperty]
     private bool _isConnected;
 
     [ObservableProperty]
-    private string _connectionStatus = "Disconnected";
+    private string _connectionStatus = "Waiting for game...";
 
     [ObservableProperty]
-    private Color _connectionColor = Colors.Red;
+    private Color _connectionColor = Colors.Gray;
 
     [ObservableProperty]
     private int _workerCount;
@@ -57,8 +61,10 @@ public partial class LiveDashboardViewModel : ObservableObject
     [ObservableProperty]
     private string _scoutedText = "No";
 
-    public LiveDashboardViewModel(ISignalRService? signalRService)
+    public LiveDashboardViewModel(ISignalRService? signalRService, IMatchApiService? matchApiService)
     {
+        _matchApiService = matchApiService;
+        
         if (signalRService == null)
         {
             System.Diagnostics.Debug.WriteLine("ERROR: SignalRService is NULL in LiveDashboardViewModel constructor!");
@@ -76,6 +82,88 @@ public partial class LiveDashboardViewModel : ObservableObject
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"ERROR subscribing to SignalR events: {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    public async Task PageAppearingAsync()
+    {
+        // Always connect when page appears
+        await ConnectAsync();
+        StartGameMonitoring();
+    }
+
+    [RelayCommand]
+    public async Task PageDisappearingAsync()
+    {
+        StopGameMonitoring();
+        await DisconnectAsync();
+        
+        // Reset to initial state
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            ConnectionStatus = "Waiting for game...";
+            ConnectionColor = Colors.Gray;
+            IsConnected = false;
+            _hasActiveGame = false;
+            _lastReceivedFrame = 0;
+        });
+    }
+
+    private int _lastReceivedFrame = 0;
+
+    private async Task CheckGameStatusAsync()
+    {
+        if (_matchApiService == null)
+        {
+            return;
+        }
+
+        try
+        {
+            var ongoingMatch = await _matchApiService.GetOngoingMatchAsync();
+            bool hasActiveGame = ongoingMatch != null;
+
+            if (hasActiveGame != _hasActiveGame)
+            {
+                _hasActiveGame = hasActiveGame;
+                System.Diagnostics.Debug.WriteLine($"Game status changed: {(_hasActiveGame ? "Active" : "Ended")}");
+                
+                if (!_hasActiveGame)
+                {
+                    // Game ended - update status
+                    MainThread.BeginInvokeOnMainThread(() =>
+                    {
+                        if (ConnectionStatus != "Waiting for game...")
+                        {
+                            ConnectionStatus = "Waiting for game...";
+                            ConnectionColor = Colors.Gray;
+                        }
+                    });
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"ERROR checking game status: {ex.Message}");
+        }
+    }
+
+    private void StartGameMonitoring()
+    {
+        _gameCheckTimer = new System.Timers.Timer(3000); // Check every 3 seconds
+        _gameCheckTimer.Elapsed += async (sender, e) => await CheckGameStatusAsync();
+        _gameCheckTimer.AutoReset = true;
+        _gameCheckTimer.Start();
+    }
+
+    private void StopGameMonitoring()
+    {
+        if (_gameCheckTimer != null)
+        {
+            _gameCheckTimer.Stop();
+            _gameCheckTimer.Dispose();
+            _gameCheckTimer = null;
         }
     }
 
@@ -133,6 +221,7 @@ public partial class LiveDashboardViewModel : ObservableObject
     {
         MainThread.BeginInvokeOnMainThread(() =>
         {
+            // Update all game state properties
             WorkerCount = state.WorkerCount;
             MilitaryCount = state.MilitaryCount;
             Minerals = state.Minerals;
@@ -146,6 +235,30 @@ public partial class LiveDashboardViewModel : ObservableObject
             EnemyScouted = state.EnemyScouted;
             ExpandedText = state.HasExpanded ? "Yes" : "No";
             ScoutedText = state.EnemyScouted ? "Yes" : "No";
+
+            // Detect if game is actively running based on frame updates
+            if (state.FrameCount > _lastReceivedFrame)
+            {
+                _lastReceivedFrame = state.FrameCount;
+                _hasActiveGame = true;
+                
+                // Update status to show active game
+                if (ConnectionStatus != "Connected - Game Active")
+                {
+                    ConnectionStatus = "Connected - Game Active";
+                    ConnectionColor = Colors.Green;
+                }
+            }
+            else if (state.FrameCount == 0 || (state.FrameCount == _lastReceivedFrame && _lastReceivedFrame > 0))
+            {
+                // Frame count stopped increasing or is zero - game might have ended
+                if (_hasActiveGame)
+                {
+                    _hasActiveGame = false;
+                    ConnectionStatus = "Waiting for game...";
+                    ConnectionColor = Colors.Gray;
+                }
+            }
         });
     }
 
@@ -154,8 +267,27 @@ public partial class LiveDashboardViewModel : ObservableObject
         MainThread.BeginInvokeOnMainThread(() =>
         {
             IsConnected = isConnected;
-            ConnectionStatus = isConnected ? "Connected" : "Disconnected";
-            ConnectionColor = isConnected ? Colors.Green : Colors.Red;
+            
+            if (isConnected)
+            {
+                // Just connected - wait for data to determine game state
+                if (!_hasActiveGame)
+                {
+                    ConnectionStatus = "Connected - Waiting for game data...";
+                    ConnectionColor = Colors.Orange;
+                }
+                else
+                {
+                    ConnectionStatus = "Connected - Game Active";
+                    ConnectionColor = Colors.Green;
+                }
+            }
+            else
+            {
+                // Disconnected
+                ConnectionStatus = "Connection lost - Reconnecting...";
+                ConnectionColor = Colors.Red;
+            }
         });
     }
 

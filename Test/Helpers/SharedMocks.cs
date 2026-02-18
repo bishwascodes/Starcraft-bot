@@ -74,6 +74,7 @@ public interface ISimpleMatchRepository
 public interface ICommand
 {
     Task ExecuteAsync(object? parameter);
+    void Execute(object? parameter);
 }
 
 public class RelayCommand : ICommand
@@ -88,5 +89,10 @@ public class RelayCommand : ICommand
     public async Task ExecuteAsync(object? parameter)
     {
         await _execute();
+    }
+
+    public void Execute(object? parameter)
+    {
+        _execute().GetAwaiter().GetResult();
     }
 }

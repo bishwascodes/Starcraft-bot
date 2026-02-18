@@ -4,7 +4,7 @@ using Xunit;
 namespace Test;
 
 /// <summary>
-/// Unit tests for AnalyticsViewModel (Part of 2 points for ViewModels)
+/// Unit tests for AnalyticsViewModel
 /// Tests statistics loading and data validation
 /// </summary>
 public class AnalyticsViewModelTests
