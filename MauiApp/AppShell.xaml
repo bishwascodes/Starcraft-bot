@@ -13,12 +13,6 @@
             Route="dashboard" />
 
         <ShellContent
-            Title="Strategy"
-            Icon="settings.png"
-            ContentTemplate="{DataTemplate views:StrategyControlPage}"
-            Route="strategy" />
-
-        <ShellContent
             Title="Events"
             Icon="list.png"
             ContentTemplate="{DataTemplate views:EventTimelinePage}"

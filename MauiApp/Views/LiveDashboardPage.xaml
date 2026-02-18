@@ -119,36 +119,48 @@
                 </HorizontalStackLayout>
             </Frame>
 
-            <!-- Quick Actions -->
-            <Label Text="Quick Actions" FontSize="20" FontAttributes="Bold" Margin="0,20,0,5"/>
+            <!-- Strategy Control -->
+            <Label Text="Strategy Control" FontSize="20" FontAttributes="Bold" Margin="0,20,0,5"/>
 
-            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" 
-                  ColumnSpacing="10" RowSpacing="10">
+            <Frame BackgroundColor="{AppThemeBinding Light=#F5F5F5, Dark=#424242}"
+                   CornerRadius="10" Padding="20">
+                <VerticalStackLayout Spacing="15">
+                    
+                    <Label Text="Select Strategy" 
+                           FontSize="18" 
+                           FontAttributes="Bold"/>
 
-                <Button Grid.Column="0" Grid.Row="0" 
-                        Text="Attack" 
-                        Command="{Binding AttackCommand}"
-                        BackgroundColor="#F44336" TextColor="White"
-                        CornerRadius="10" HeightRequest="60"/>
+                    <Picker ItemsSource="{Binding Strategies}"
+                            SelectedItem="{Binding SelectedStrategy}"
+                            FontSize="18"
+                            BackgroundColor="{AppThemeBinding Light=White, Dark=#2C2C2C}"
+                            HeightRequest="50"/>
 
-                <Button Grid.Column="1" Grid.Row="0" 
-                        Text="Defend" 
-                        Command="{Binding DefendCommand}"
-                        BackgroundColor="#2196F3" TextColor="White"
-                        CornerRadius="10" HeightRequest="60"/>
+                    <Button Text="Apply Strategy"
+                            Command="{Binding ApplyStrategyCommand}"
+                            BackgroundColor="#4CAF50"
+                            TextColor="White"
+                            FontSize="18"
+                            FontAttributes="Bold"
+                            HeightRequest="50"
+                            CornerRadius="10"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
 
-                <Button Grid.Column="0" Grid.Row="1" 
-                        Text="Expand" 
-                        Command="{Binding ExpandCommand}"
-                        BackgroundColor="#4CAF50" TextColor="White"
-                        CornerRadius="10" HeightRequest="60"/>
+                    <!-- Status Message -->
+                    <Label Text="{Binding StatusMessage}"
+                           FontSize="16"
+                           FontAttributes="Bold"
+                           TextColor="{Binding StatusColor}"
+                           HorizontalOptions="Center"
+                           IsVisible="{Binding StatusMessage, Converter={StaticResource IsStringNotNullOrEmptyConverter}}"/>
 
-                <Button Grid.Column="1" Grid.Row="1" 
-                        Text="Build Workers" 
-                        Command="{Binding BuildWorkersCommand}"
-                        BackgroundColor="#FF9800" TextColor="White"
-                        CornerRadius="10" HeightRequest="60"/>
-            </Grid>
+                    <ActivityIndicator IsRunning="{Binding IsBusy}"
+                                       IsVisible="{Binding IsBusy}"
+                                       Color="#4CAF50"
+                                       HeightRequest="40"/>
+
+                </VerticalStackLayout>
+            </Frame>
 
         </VerticalStackLayout>
     </ScrollView>

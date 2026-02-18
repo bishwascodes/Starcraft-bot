@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MauiApp.Models;
 using MauiApp.Services;
+using System.Collections.ObjectModel;
 
 namespace MauiApp.ViewModels;
 
@@ -39,6 +40,26 @@ public partial class LiveDashboardViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private MatchModel? _currentMatch;
 
+    [ObservableProperty]
+    private string _selectedStrategy = "Balanced";
+
+    [ObservableProperty]
+    private bool _isBusy;
+
+    [ObservableProperty]
+    private string _statusMessage = "";
+
+    [ObservableProperty]
+    private Color _statusColor = Colors.Gray;
+
+    public ObservableCollection<string> Strategies { get; } = new()
+    {
+        "Aggressive",
+        "Economic",
+        "Defensive",
+        "Balanced"
+    };
+
     public LiveDashboardViewModel(
         ISignalRService signalRService,
         IBotApiService botApiService,
@@ -67,38 +88,46 @@ public partial class LiveDashboardViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private async Task AttackAsync()
+    private async Task ApplyStrategyAsync()
     {
-        await SendCommandAsync("attack");
-    }
+        if (IsBusy)
+            return;
 
-    [RelayCommand]
-    private async Task DefendAsync()
-    {
-        await SendCommandAsync("defend");
-    }
+        IsBusy = true;
+        StatusMessage = "Applying strategy...";
+        StatusColor = Colors.Orange;
 
-    [RelayCommand]
-    private async Task ExpandAsync()
-    {
-        await SendCommandAsync("expand");
-    }
-
-    [RelayCommand]
-    private async Task BuildWorkersAsync()
-    {
-        await SendCommandAsync("build_workers");
-    }
-
-    private async Task SendCommandAsync(string command)
-    {
         try
         {
-            await _botApiService.SendCommandAsync(command);
+            var success = await _botApiService.SetStrategyAsync(SelectedStrategy);
+
+            if (success)
+            {
+                StatusMessage = $"Strategy changed to {SelectedStrategy}!";
+                StatusColor = Colors.Green;
+            }
+            else
+            {
+                StatusMessage = "Failed to change strategy";
+                StatusColor = Colors.Red;
+            }
         }
         catch (Exception ex)
         {
-            await Shell.Current.DisplayAlert("Error", $"Failed to send command: {ex.Message}", "OK");
+            StatusMessage = $"Error: {ex.Message}";
+            StatusColor = Colors.Red;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+
+        // Clear status message after 3 seconds
+        await Task.Delay(3000);
+        if (!IsBusy)
+        {
+            StatusMessage = "";
+            StatusColor = Colors.Gray;
         }
     }
 
