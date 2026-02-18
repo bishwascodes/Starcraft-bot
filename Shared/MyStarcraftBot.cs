@@ -409,11 +409,14 @@ public class MyStarcraftBot : DefaultBWListener
             AssignWorkersToGas();
         }
 
-        // Improved supply management - Build when within 2 supply of max
+        // Improved supply management - Build ahead of time
         if (SupplyTotal < 200)
         {
-            // Build supply if within 2 supply OR at 75% capacity
-            bool needsSupply = (SupplyTotal - SupplyUsed <= 2) || (SupplyUsed >= SupplyTotal * 0.75);
+            // Build supply if within 4 supply of max OR at 75% capacity
+            // More aggressive to prevent supply blocks
+            bool needsSupply = (SupplyTotal - SupplyUsed <= 4) || 
+                              (SupplyUsed >= SupplyTotal * 0.75) ||
+                              (SupplyUsed >= SupplyTotal && SupplyTotal < 200);
 
             if (needsSupply)
             {
@@ -542,6 +545,8 @@ public class MyStarcraftBot : DefaultBWListener
         if (military.Count == 0) return;
 
         var baseLocation = _self.GetStartLocation();
+        var mapWidth = Game.MapWidth() * 32;
+        var mapHeight = Game.MapHeight() * 32;
         var basePosition = new Position(baseLocation.X * 32, baseLocation.Y * 32);
 
         // Determine attack threshold based on strategy
@@ -553,23 +558,50 @@ public class MyStarcraftBot : DefaultBWListener
             _ => 16 // Balanced
         };
 
-        // AUTO-ATTACK once we cross the threshold
+        // ATTACK WAVE: send attack when we have enough units
         if (MilitaryCount >= attackThreshold)
         {
-            // Send attack wave and keep producing reinforcements
-            if (_frameCount % 480 == 0 || BotMode == "POWERHOUSE")
+            // Send a wave periodically (every ~20 seconds) or on POWERHOUSE threshold
+            if (_frameCount % 480 == 0 || (MilitaryCount >= 20 && !HasSentAttack))
             {
                 Log($"Launching attack wave: {MilitaryCount} units (threshold: {attackThreshold})");
                 _attackEventLogged = false; // allow re-logging
                 AttackEnemy();
+                return; // AttackEnemy directs all units, don't override below
             }
         }
 
-        // Idle units attack-move to rally point near base entrance
-        // Use attack-move (not Move) so they fight anything they encounter
+        // REINFORCEMENTS: If we already sent an attack, send any idle units as reinforcements
+        if (HasSentAttack)
+        {
+            foreach (var unit in military)
+            {
+                if (unit.IsIdle())
+                {
+                    // Send idle reinforcements toward the enemy base
+                    Position reinforceTarget;
+                    if (EnemyLocationDiscovered && EnemyBaseLocation != null)
+                    {
+                        reinforceTarget = new Position(EnemyBaseLocation.Value.X * 32, EnemyBaseLocation.Value.Y * 32);
+                    }
+                    else
+                    {
+                        var enemyStart = Game.GetStartLocations()
+                            .FirstOrDefault(loc => loc != baseLocation);
+                        if (enemyStart == default) continue;
+                        reinforceTarget = new Position(enemyStart.X * 32, enemyStart.Y * 32);
+                    }
+                    unit.Attack(reinforceTarget);
+                }
+            }
+            BotMode = "Reinforcing Attack";
+            return;
+        }
+
+        // PRE-ATTACK: Rally idle units near base (attack-move so they fight anything they see)
         var rallyPoint = new Position(
-            Math.Clamp(baseLocation.X * 32 + 192, 0, Game.MapWidth() * 32 - 1),
-            Math.Clamp(baseLocation.Y * 32 + 192, 0, Game.MapHeight() * 32 - 1));
+            Math.Clamp(baseLocation.X * 32 + 192, 0, mapWidth - 1),
+            Math.Clamp(baseLocation.Y * 32 + 192, 0, mapHeight - 1));
 
         foreach (var unit in military)
         {
@@ -654,6 +686,26 @@ public class MyStarcraftBot : DefaultBWListener
             case "speed_normal":
                 GameSpeedToSet = 24;
                 Log($"Game speed set to NORMAL!");
+                break;
+
+            case "counter_attack":
+                Log($"COUNTER_ATTACK command! All units engage nearby enemies!");
+                AggressiveDefense();
+                break;
+
+            case "retreat":
+                Log($"RETREAT command! Pulling all units back to base!");
+                RetreatToBase();
+                break;
+
+            case "reinforce":
+                Log($"REINFORCE command! Sending idle units to support attack!");
+                ReinforceAttack();
+                break;
+
+            case "rally":
+                Log($"RALLY command! Grouping all units at rally point!");
+                RallyUnits();
                 break;
 
         }
@@ -1074,7 +1126,7 @@ public class MyStarcraftBot : DefaultBWListener
                        !u.GetUnitType().IsBuilding())
             .ToList();
 
-        // Find all enemy units near our base
+        // Find all enemy units near our base (wide net)
         var nearbyEnemies = Game.GetAllUnits()
             .Where(u => u.GetPlayer().IsEnemy(_self) &&
                        u.GetPosition().GetDistance(basePosition) < 30 * 32)
@@ -1085,34 +1137,40 @@ public class MyStarcraftBot : DefaultBWListener
         // Calculate the centroid of all nearby enemies
         int avgX = (int)nearbyEnemies.Average(e => e.GetPosition().X);
         int avgY = (int)nearbyEnemies.Average(e => e.GetPosition().Y);
-        var enemyCentroid = new Position(avgX, avgY);
+        var enemyCentroid = new Position(
+            Math.Clamp(avgX, 0, Game.MapWidth() * 32 - 1),
+            Math.Clamp(avgY, 0, Game.MapHeight() * 32 - 1));
 
         if (_frameCount % 120 == 0)
         {
             Log($"COUNTER-ATTACK: {military.Count} army vs {nearbyEnemies.Count} enemies");
         }
 
-        // KEY FIX: Use attack-move toward the enemy cluster, NOT attack a single unit.
-        // Attack-move makes each unit auto-acquire and fight the closest enemy it encounters.
+        // Attack-move ALL military units toward the enemy cluster centroid.
+        // Attack-move ensures every unit auto-acquires and fights the closest enemy.
+        // Re-issue orders to ALL units (not just idle) so they converge on the cluster.
         foreach (var unit in military)
         {
+            // Only re-issue if idle OR far from the action (> 5 tiles from centroid)
             if (unit.IsIdle() || unit.GetPosition().GetDistance(enemyCentroid) > 5 * 32)
             {
                 unit.Attack(enemyCentroid);
             }
         }
 
-        // Emergency worker defense only when heavily outnumbered and enemies inside mineral line
+        // Emergency: pull workers ONLY when outnumbered and enemies are in our mineral line
         var combatEnemies = nearbyEnemies.Count(e => !e.GetUnitType().IsWorker());
-        if (combatEnemies > military.Count && nearbyEnemies.Any(e => e.GetPosition().GetDistance(basePosition) < 8 * 32))
+        bool enemyInMineralLine = nearbyEnemies.Any(e => e.GetPosition().GetDistance(basePosition) < 6 * 32);
+
+        if (combatEnemies > military.Count && enemyInMineralLine)
         {
-            var idleWorkers = _self.GetUnits()
-                .Where(u => u.GetUnitType().IsWorker() && (u.IsIdle() || u.IsGatheringMinerals()))
-                .OrderBy(w => w.GetPosition().GetDistance(enemyCentroid))
+            var nearWorkers = _self.GetUnits()
+                .Where(u => u.GetUnitType().IsWorker() &&
+                           u.GetPosition().GetDistance(basePosition) < 8 * 32)
                 .Take(4)
                 .ToList();
 
-            foreach (var worker in idleWorkers)
+            foreach (var worker in nearWorkers)
             {
                 worker.Attack(enemyCentroid);
             }
@@ -1159,6 +1217,100 @@ public class MyStarcraftBot : DefaultBWListener
         {
             Log("All production buildings busy or insufficient resources");
         }
+    }
+
+    /// <summary>
+    /// Retreat all units back to base
+    /// </summary>
+    private void RetreatToBase()
+    {
+        if (Game == null || _self == null) return;
+
+        BotMode = "Retreating";
+        var baseLocation = _self.GetStartLocation();
+        var basePosition = new Position(baseLocation.X * 32, baseLocation.Y * 32);
+
+        var allCombat = _self.GetUnits()
+            .Where(u => u.GetUnitType().CanAttack() &&
+                       !u.GetUnitType().IsWorker() &&
+                       !u.GetUnitType().IsBuilding())
+            .ToList();
+
+        Log($"Retreating {allCombat.Count} units back to base!");
+        foreach (var unit in allCombat)
+        {
+            unit.Move(basePosition);
+        }
+
+        HasSentAttack = false; // reset attack state so reinforcements stop
+    }
+
+    /// <summary>
+    /// Send idle units to reinforce an ongoing attack
+    /// </summary>
+    private void ReinforceAttack()
+    {
+        if (Game == null || _self == null) return;
+
+        BotMode = "Reinforcing";
+
+        Position target;
+        if (EnemyLocationDiscovered && EnemyBaseLocation != null)
+        {
+            target = new Position(EnemyBaseLocation.Value.X * 32, EnemyBaseLocation.Value.Y * 32);
+        }
+        else
+        {
+            var enemyStart = Game.GetStartLocations()
+                .FirstOrDefault(loc => loc != _self.GetStartLocation());
+            if (enemyStart == default) return;
+            target = new Position(enemyStart.X * 32, enemyStart.Y * 32);
+        }
+
+        var idleUnits = _self.GetUnits()
+            .Where(u => u.GetUnitType().CanAttack() &&
+                       !u.GetUnitType().IsWorker() &&
+                       !u.GetUnitType().IsBuilding() &&
+                       u.IsIdle())
+            .ToList();
+
+        Log($"Reinforcing with {idleUnits.Count} idle units!");
+        foreach (var unit in idleUnits)
+        {
+            unit.Attack(target);
+        }
+
+        HasSentAttack = true;
+    }
+
+    /// <summary>
+    /// Rally all military units to a staging point near base
+    /// </summary>
+    private void RallyUnits()
+    {
+        if (Game == null || _self == null) return;
+
+        BotMode = "Rallying";
+        var baseLocation = _self.GetStartLocation();
+        var mapWidth = Game.MapWidth() * 32;
+        var mapHeight = Game.MapHeight() * 32;
+        var rallyPoint = new Position(
+            Math.Clamp(baseLocation.X * 32 + 256, 0, mapWidth - 1),
+            Math.Clamp(baseLocation.Y * 32 + 256, 0, mapHeight - 1));
+
+        var military = _self.GetUnits()
+            .Where(u => u.GetUnitType().CanAttack() &&
+                       !u.GetUnitType().IsWorker() &&
+                       !u.GetUnitType().IsBuilding())
+            .ToList();
+
+        Log($"Rallying {military.Count} units to staging point!");
+        foreach (var unit in military)
+        {
+            unit.Attack(rallyPoint);
+        }
+
+        HasSentAttack = false;
     }
 
     private void ForceBuildWorkers()

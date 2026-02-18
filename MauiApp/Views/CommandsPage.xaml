@@ -48,10 +48,10 @@
                            TextColor="#ff4757"
                            Margin="0,0,0,5"/>
 
-                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="10">
+                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="10">
                         <!-- Attack Button -->
                         <Button Grid.Row="0" Grid.Column="0"
-                                Text="Attack"
+                                Text="⚔️ Attack"
                                 Command="{Binding SendCommandCommand}"
                                 CommandParameter="attack"
                                 BackgroundColor="#ff4757"
@@ -64,7 +64,7 @@
 
                         <!-- Defend Button -->
                         <Button Grid.Row="0" Grid.Column="1"
-                                Text="Defend"
+                                Text="🛡️ Defend"
                                 Command="{Binding SendCommandCommand}"
                                 CommandParameter="defend"
                                 BackgroundColor="#ffa502"
@@ -75,8 +75,34 @@
                                 CornerRadius="8"
                                 IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
 
+                        <!-- Counter Attack Button -->
+                        <Button Grid.Row="1" Grid.Column="0"
+                                Text="⚡ Counter Attack"
+                                Command="{Binding SendCommandCommand}"
+                                CommandParameter="counter_attack"
+                                BackgroundColor="#e84393"
+                                TextColor="White"
+                                FontSize="16"
+                                FontAttributes="Bold"
+                                HeightRequest="70"
+                                CornerRadius="8"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
+
+                        <!-- Retreat Button -->
+                        <Button Grid.Row="1" Grid.Column="1"
+                                Text="🏃 Retreat"
+                                Command="{Binding SendCommandCommand}"
+                                CommandParameter="retreat"
+                                BackgroundColor="#636e72"
+                                TextColor="White"
+                                FontSize="18"
+                                FontAttributes="Bold"
+                                HeightRequest="70"
+                                CornerRadius="8"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
+
                         <!-- Emergency Defense Button -->
-                        <Button Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
+                        <Button Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2"
                                 Text="🚨 Emergency Defense"
                                 Command="{Binding SendCommandCommand}"
                                 CommandParameter="emergency_defense"
@@ -165,10 +191,10 @@
                            TextColor="#3498db"
                            Margin="0,0,0,5"/>
 
-                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="10">
+                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="10">
                         <!-- Expand Button -->
                         <Button Grid.Row="0" Grid.Column="0"
-                                Text="Expand"
+                                Text="🏗️ Expand"
                                 Command="{Binding SendCommandCommand}"
                                 CommandParameter="expand"
                                 BackgroundColor="#3498db"
@@ -181,7 +207,7 @@
 
                         <!-- Scout Button -->
                         <Button Grid.Row="0" Grid.Column="1"
-                                Text="Scout"
+                                Text="🔍 Scout"
                                 Command="{Binding SendCommandCommand}"
                                 CommandParameter="scout"
                                 BackgroundColor="#2980b9"
@@ -192,8 +218,34 @@
                                 CornerRadius="8"
                                 IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
 
+                        <!-- Reinforce Button -->
+                        <Button Grid.Row="1" Grid.Column="0"
+                                Text="🔄 Reinforce"
+                                Command="{Binding SendCommandCommand}"
+                                CommandParameter="reinforce"
+                                BackgroundColor="#00b894"
+                                TextColor="White"
+                                FontSize="18"
+                                FontAttributes="Bold"
+                                HeightRequest="70"
+                                CornerRadius="8"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
+
+                        <!-- Rally Button -->
+                        <Button Grid.Row="1" Grid.Column="1"
+                                Text="📍 Rally"
+                                Command="{Binding SendCommandCommand}"
+                                CommandParameter="rally"
+                                BackgroundColor="#6c5ce7"
+                                TextColor="White"
+                                FontSize="18"
+                                FontAttributes="Bold"
+                                HeightRequest="70"
+                                CornerRadius="8"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
+
                         <!-- All In Button -->
-                        <Button Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
+                        <Button Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2"
                                 Text="🔥 All In"
                                 Command="{Binding SendCommandCommand}"
                                 CommandParameter="all_in"

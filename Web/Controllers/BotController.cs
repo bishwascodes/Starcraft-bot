@@ -14,6 +14,8 @@ public class BotController : ControllerBase
         "attack",
         "defend",
         "emergency_defense",
+        "counter_attack",
+        "retreat",
 
         // Economy Commands
         "build_workers",
@@ -25,6 +27,8 @@ public class BotController : ControllerBase
         "expand",
         "all_in",
         "scout",
+        "reinforce",
+        "rally",
 
         // Game Speed Commands
         "speed_fast",
