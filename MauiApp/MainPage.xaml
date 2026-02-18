@@ -1,0 +1,140 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:behaviors="clr-namespace:MauiApp.Behaviors"
+             x:Class="MauiApp.MainPage"
+             BackgroundColor="#0A0E27">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="30" Spacing="30">
+
+            <!-- Header Section -->
+            <Frame BackgroundColor="#1a1f3a" 
+                   BorderColor="#2d3561" 
+                   CornerRadius="20" 
+                   Padding="30"
+                   HasShadow="True"
+                   Margin="0,20,0,0">
+                <VerticalStackLayout Spacing="15">
+                    <Image Source="dotnet_bot.png"
+                           HeightRequest="150"
+                           Aspect="AspectFit"
+                           SemanticProperties.Description="StarCraft Bot Logo" />
+
+                    <Label Text="⚔️ STARCRAFT BOT"
+                           FontSize="32"
+                           FontAttributes="Bold"
+                           HorizontalOptions="Center"
+                           TextColor="#00D9FF"
+                           Margin="0,10,0,0"/>
+
+                    <Label Text="Mobile Command Center"
+                           FontSize="18"
+                           HorizontalOptions="Center"
+                           TextColor="#8B9DC3"/>
+                </VerticalStackLayout>
+            </Frame>
+
+            <!-- Welcome Card -->
+            <Frame BackgroundColor="#1a1f3a" 
+                   BorderColor="#00FF88" 
+                   CornerRadius="15" 
+                   Padding="25"
+                   HasShadow="True">
+                <VerticalStackLayout Spacing="15">
+                    <Label Text="🎮 Welcome!"
+                           FontSize="24"
+                           FontAttributes="Bold"
+                           TextColor="#00FF88"/>
+
+                    <Label Text="Control your StarCraft bot from your mobile device. Monitor resources, command units, and adjust strategy in real-time."
+                           FontSize="14"
+                           TextColor="#8B9DC3"
+                           LineBreakMode="WordWrap"/>
+
+                    <BoxView HeightRequest="2" 
+                             BackgroundColor="#2d3561" 
+                             Margin="0,10,0,10"/>
+
+                    <Label Text="{Binding CounterText}"
+                           FontSize="18"
+                           FontAttributes="Bold"
+                           HorizontalOptions="Center"
+                           TextColor="#FFD700"/>
+
+                    <Button Text="TAP ME!"
+                            Command="{Binding CounterCommand}"
+                            BackgroundColor="#00D9FF"
+                            TextColor="#0A0E27"
+                            FontSize="16"
+                            FontAttributes="Bold"
+                            CornerRadius="10"
+                            HeightRequest="50"
+                            SemanticProperties.Hint="Counts the number of times you click"
+                            HorizontalOptions="Fill">
+                        <Button.Behaviors>
+                            <behaviors:ButtonPressedBehavior />
+                        </Button.Behaviors>
+                    </Button>
+                </VerticalStackLayout>
+            </Frame>
+
+            <!-- Features Card -->
+            <Frame BackgroundColor="#1a1f3a" 
+                   BorderColor="#9D4EDD" 
+                   CornerRadius="15" 
+                   Padding="25"
+                   HasShadow="True">
+                <VerticalStackLayout Spacing="12">
+                    <Label Text="✨ Features"
+                           FontSize="20"
+                           FontAttributes="Bold"
+                           TextColor="#9D4EDD"/>
+
+                    <VerticalStackLayout Spacing="10">
+                        <HorizontalStackLayout Spacing="10">
+                            <Label Text="⚔️" FontSize="20"/>
+                            <Label Text="Real-time combat control"
+                                   FontSize="14"
+                                   TextColor="#8B9DC3"
+                                   VerticalOptions="Center"/>
+                        </HorizontalStackLayout>
+
+                        <HorizontalStackLayout Spacing="10">
+                            <Label Text="💰" FontSize="20"/>
+                            <Label Text="Economy management"
+                                   FontSize="14"
+                                   TextColor="#8B9DC3"
+                                   VerticalOptions="Center"/>
+                        </HorizontalStackLayout>
+
+                        <HorizontalStackLayout Spacing="10">
+                            <Label Text="📊" FontSize="20"/>
+                            <Label Text="Live resource monitoring"
+                                   FontSize="14"
+                                   TextColor="#8B9DC3"
+                                   VerticalOptions="Center"/>
+                        </HorizontalStackLayout>
+
+                        <HorizontalStackLayout Spacing="10">
+                            <Label Text="⚡" FontSize="20"/>
+                            <Label Text="Game speed controls"
+                                   FontSize="14"
+                                   TextColor="#8B9DC3"
+                                   VerticalOptions="Center"/>
+                        </HorizontalStackLayout>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </Frame>
+
+            <!-- Footer -->
+            <Label Text="Built with .NET MAUI"
+                   FontSize="12"
+                   HorizontalOptions="Center"
+                   TextColor="#4A5568"
+                   Margin="0,20,0,20"/>
+
+        </VerticalStackLayout>
+    </ScrollView>
+
+</ContentPage>

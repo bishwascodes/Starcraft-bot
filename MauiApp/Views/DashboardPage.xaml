@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:MauiApp.ViewModels"
+             xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+             x:Class="MauiApp.Views.DashboardPage"
+             x:DataType="vm:DashboardViewModel"
+             Title="Dashboard">
+
+    <ContentPage.Behaviors>
+        <toolkit:EventToCommandBehavior EventName="Appearing"
+                                        Command="{Binding PageAppearingCommand}" />
+        <toolkit:EventToCommandBehavior EventName="Disappearing"
+                                        Command="{Binding PageDisappearingCommand}" />
+    </ContentPage.Behaviors>
+
+    <RefreshView IsRefreshing="{Binding IsRefreshing}"
+                 Command="{Binding RefreshCommand}">
+        <ScrollView>
+            <VerticalStackLayout Padding="20" Spacing="15">
+                
+                <!-- Connection Status -->
+                <Frame BackgroundColor="{AppThemeBinding Light=#E3F2FD, Dark=#1E88E5}" 
+                       CornerRadius="10" Padding="15">
+                    <HorizontalStackLayout Spacing="10">
+                        <Label Text="●" FontSize="20" 
+                               TextColor="{Binding ConnectionStatus, Converter={StaticResource StatusToColorConverter}}" 
+                               VerticalOptions="Center"/>
+                        <Label Text="{Binding ConnectionStatus}" 
+                               FontSize="16" FontAttributes="Bold" 
+                               VerticalOptions="Center"/>
+                    </HorizontalStackLayout>
+                </Frame>
+
+                <!-- Current Match Info -->
+                <Frame IsVisible="{Binding CurrentMatch, Converter={StaticResource IsNotNullConverter}}"
+                       BackgroundColor="{AppThemeBinding Light=#FFF3E0, Dark=#F57C00}"
+                       CornerRadius="10" Padding="15">
+                    <VerticalStackLayout Spacing="5">
+                        <Label Text="Current Match" FontSize="18" FontAttributes="Bold"/>
+                        <Label Text="{Binding CurrentMatch.Race, StringFormat='Race: {0}'}" FontSize="14"/>
+                        <Label Text="{Binding CurrentMatch.StartTime, StringFormat='Started: {0:HH:mm:ss}'}" FontSize="14"/>
+                    </VerticalStackLayout>
+                </Frame>
+
+                <!-- Bot State -->
+                <Label Text="Bot Status" FontSize="20" FontAttributes="Bold" Margin="0,10,0,5"/>
+
+                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" 
+                      ColumnSpacing="10" RowSpacing="10">
+
+                    <!-- Workers -->
+                    <Frame Grid.Column="0" Grid.Row="0" 
+                           BackgroundColor="{AppThemeBinding Light=#E8F5E9, Dark=#4CAF50}"
+                           CornerRadius="10" Padding="15">
+                        <VerticalStackLayout>
+                            <Label Text="Workers" FontSize="14" HorizontalOptions="Center"/>
+                            <Label Text="{Binding BotState.WorkerCount}" 
+                                   FontSize="32" FontAttributes="Bold" 
+                                   HorizontalOptions="Center"/>
+                        </VerticalStackLayout>
+                    </Frame>
+
+                    <!-- Military -->
+                    <Frame Grid.Column="1" Grid.Row="0" 
+                           BackgroundColor="{AppThemeBinding Light=#FFEBEE, Dark=#F44336}"
+                           CornerRadius="10" Padding="15">
+                        <VerticalStackLayout>
+                            <Label Text="Military" FontSize="14" HorizontalOptions="Center"/>
+                            <Label Text="{Binding BotState.MilitaryCount}" 
+                                   FontSize="32" FontAttributes="Bold" 
+                                   HorizontalOptions="Center"/>
+                        </VerticalStackLayout>
+                    </Frame>
+
+                    <!-- Minerals -->
+                    <Frame Grid.Column="0" Grid.Row="1" 
+                           BackgroundColor="{AppThemeBinding Light=#E1F5FE, Dark=#2196F3}"
+                           CornerRadius="10" Padding="15">
+                        <VerticalStackLayout>
+                            <Label Text="Minerals" FontSize="14" HorizontalOptions="Center"/>
+                            <Label Text="{Binding BotState.Minerals}" 
+                                   FontSize="28" FontAttributes="Bold" 
+                                   HorizontalOptions="Center"/>
+                        </VerticalStackLayout>
+                    </Frame>
+
+                    <!-- Gas -->
+                    <Frame Grid.Column="1" Grid.Row="1" 
+                           BackgroundColor="{AppThemeBinding Light=#F3E5F5, Dark=#9C27B0}"
+                           CornerRadius="10" Padding="15">
+                        <VerticalStackLayout>
+                            <Label Text="Gas" FontSize="14" HorizontalOptions="Center"/>
+                            <Label Text="{Binding BotState.Gas}" 
+                                   FontSize="28" FontAttributes="Bold" 
+                                   HorizontalOptions="Center"/>
+                        </VerticalStackLayout>
+                    </Frame>
+
+                    <!-- Supply -->
+                    <Frame Grid.ColumnSpan="2" Grid.Row="2" 
+                           BackgroundColor="{AppThemeBinding Light=#FFF9C4, Dark=#FBC02D}"
+                           CornerRadius="10" Padding="15">
+                        <VerticalStackLayout>
+                            <Label Text="Supply" FontSize="14" HorizontalOptions="Center"/>
+                            <Label FontSize="28" FontAttributes="Bold" HorizontalOptions="Center">
+                                <Label.FormattedText>
+                                    <FormattedString>
+                                        <Span Text="{Binding BotState.SupplyUsed}"/>
+                                        <Span Text=" / "/>
+                                        <Span Text="{Binding BotState.SupplyTotal}"/>
+                                    </FormattedString>
+                                </Label.FormattedText>
+                            </Label>
+                        </VerticalStackLayout>
+                    </Frame>
+                </Grid>
+
+                <!-- Bot Mode -->
+                <Frame BackgroundColor="{AppThemeBinding Light=#F5F5F5, Dark=#424242}"
+                       CornerRadius="10" Padding="15" Margin="0,10,0,0">
+                    <HorizontalStackLayout Spacing="10">
+                        <Label Text="Mode:" FontSize="16" VerticalOptions="Center"/>
+                        <Label Text="{Binding BotState.BotMode}" 
+                               FontSize="16" FontAttributes="Bold" 
+                               VerticalOptions="Center"/>
+                    </HorizontalStackLayout>
+                </Frame>
+
+                <!-- Quick Actions -->
+                <Label Text="Quick Actions" FontSize="20" FontAttributes="Bold" Margin="0,20,0,5"/>
+
+                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" 
+                      ColumnSpacing="10" RowSpacing="10">
+
+                    <Button Grid.Column="0" Grid.Row="0" 
+                            Text="Attack" 
+                            Command="{Binding AttackCommand}"
+                            BackgroundColor="#F44336" TextColor="White"
+                            CornerRadius="10" HeightRequest="60"/>
+
+                    <Button Grid.Column="1" Grid.Row="0" 
+                            Text="Defend" 
+                            Command="{Binding DefendCommand}"
+                            BackgroundColor="#2196F3" TextColor="White"
+                            CornerRadius="10" HeightRequest="60"/>
+
+                    <Button Grid.Column="0" Grid.Row="1" 
+                            Text="Expand" 
+                            Command="{Binding ExpandCommand}"
+                            BackgroundColor="#4CAF50" TextColor="White"
+                            CornerRadius="10" HeightRequest="60"/>
+
+                    <Button Grid.Column="1" Grid.Row="1" 
+                            Text="Build Workers" 
+                            Command="{Binding BuildWorkersCommand}"
+                            BackgroundColor="#FF9800" TextColor="White"
+                            CornerRadius="10" HeightRequest="60"/>
+                </Grid>
+
+            </VerticalStackLayout>
+        </ScrollView>
+    </RefreshView>
+</ContentPage>
