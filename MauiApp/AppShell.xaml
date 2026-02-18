@@ -9,14 +9,8 @@
         <ShellContent
             Title="Dashboard"
             Icon="home.png"
-            ContentTemplate="{DataTemplate views:DashboardPage}"
-            Route="dashboard" />
-
-        <ShellContent
-            Title="Live"
-            Icon="chart.png"
             ContentTemplate="{DataTemplate views:LiveDashboardPage}"
-            Route="live" />
+            Route="dashboard" />
 
         <ShellContent
             Title="Strategy"

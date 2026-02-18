@@ -2,25 +2,15 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MauiApp.Models;
 using MauiApp.Services;
-using System.Timers;
 
 namespace MauiApp.ViewModels;
 
 public partial class LiveDashboardViewModel : ObservableObject, IDisposable
 {
-    private readonly ISignalRService? _signalRService;
-    private readonly IMatchApiService? _matchApiService;
-    private System.Timers.Timer? _gameCheckTimer;
-    private bool _hasActiveGame;
-
-    [ObservableProperty]
-    private bool _isConnected;
-
-    [ObservableProperty]
-    private string _connectionStatus = "Waiting for game...";
-
-    [ObservableProperty]
-    private Color _connectionColor = Colors.Gray;
+    private readonly ISignalRService _signalRService;
+    private readonly IBotApiService _botApiService;
+    private readonly ISimpleMatchRepository _matchRepository;
+    private bool _isDisposed;
 
     [ObservableProperty]
     private int _workerCount;
@@ -35,197 +25,109 @@ public partial class LiveDashboardViewModel : ObservableObject, IDisposable
     private int _gas;
 
     [ObservableProperty]
-    private string _strategyMode = "-";
+    private string _supply = "0 / 0";
 
     [ObservableProperty]
-    private string _supply = "0/0";
+    private string _strategyMode = "Initializing";
 
     [ObservableProperty]
-    private int _frameCount;
+    private string _connectionStatus = "Disconnected";
 
     [ObservableProperty]
-    private int _gameTimeSeconds;
+    private Color _connectionColor = Colors.Gray;
 
     [ObservableProperty]
-    private string _gameTime = "0:00";
+    private MatchModel? _currentMatch;
 
-    [ObservableProperty]
-    private bool _hasExpanded;
-
-    [ObservableProperty]
-    private bool _enemyScouted;
-
-    [ObservableProperty]
-    private string _expandedText = "No";
-
-    [ObservableProperty]
-    private string _scoutedText = "No";
-
-    public LiveDashboardViewModel(ISignalRService? signalRService, IMatchApiService? matchApiService)
+    public LiveDashboardViewModel(
+        ISignalRService signalRService,
+        IBotApiService botApiService,
+        ISimpleMatchRepository matchRepository)
     {
-        _matchApiService = matchApiService;
-        
-        if (signalRService == null)
-        {
-            System.Diagnostics.Debug.WriteLine("ERROR: SignalRService is NULL in LiveDashboardViewModel constructor!");
-            // Create a dummy instance to prevent crashes
-            return;
-        }
+        _signalRService = signalRService ?? throw new ArgumentNullException(nameof(signalRService));
+        _botApiService = botApiService ?? throw new ArgumentNullException(nameof(botApiService));
+        _matchRepository = matchRepository ?? throw new ArgumentNullException(nameof(matchRepository));
 
-        _signalRService = signalRService;
-
-        try
-        {
-            _signalRService.GameStateReceived += OnGameStateReceived;
-            _signalRService.ConnectionChanged += OnConnectionChanged;
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"ERROR subscribing to SignalR events: {ex.Message}");
-        }
+        // Subscribe to SignalR events
+        _signalRService.GameStateReceived += OnGameStateReceived;
+        _signalRService.ConnectionChanged += OnConnectionChanged;
     }
 
     [RelayCommand]
-    public async Task PageAppearingAsync()
+    private async Task PageAppearingAsync()
     {
-        // Always connect when page appears
         await ConnectAsync();
-        StartGameMonitoring();
+        await LoadOngoingMatchAsync();
     }
 
     [RelayCommand]
-    public async Task PageDisappearingAsync()
+    private void PageDisappearing()
     {
-        StopGameMonitoring();
-        await DisconnectAsync();
-        
-        // Reset to initial state
-        MainThread.BeginInvokeOnMainThread(() =>
-        {
-            ConnectionStatus = "Waiting for game...";
-            ConnectionColor = Colors.Gray;
-            IsConnected = false;
-            _hasActiveGame = false;
-            _lastReceivedFrame = 0;
-        });
-        
-        // Dispose to clean up event subscriptions
-        Dispose();
+        _ = DisconnectAsync();
     }
 
-    private int _lastReceivedFrame = 0;
-
-    private async Task CheckGameStatusAsync()
+    [RelayCommand]
+    private async Task AttackAsync()
     {
-        if (_matchApiService == null)
-        {
-            return;
-        }
+        await SendCommandAsync("attack");
+    }
 
+    [RelayCommand]
+    private async Task DefendAsync()
+    {
+        await SendCommandAsync("defend");
+    }
+
+    [RelayCommand]
+    private async Task ExpandAsync()
+    {
+        await SendCommandAsync("expand");
+    }
+
+    [RelayCommand]
+    private async Task BuildWorkersAsync()
+    {
+        await SendCommandAsync("build_workers");
+    }
+
+    private async Task SendCommandAsync(string command)
+    {
         try
         {
-            var ongoingMatch = await _matchApiService.GetOngoingMatchAsync();
-            bool hasActiveGame = ongoingMatch != null;
-
-            if (hasActiveGame != _hasActiveGame)
-            {
-                _hasActiveGame = hasActiveGame;
-                System.Diagnostics.Debug.WriteLine($"Game status changed: {(_hasActiveGame ? "Active" : "Ended")}");
-                
-                if (!_hasActiveGame)
-                {
-                    // Game ended - update status
-                    MainThread.BeginInvokeOnMainThread(() =>
-                    {
-                        if (ConnectionStatus != "Waiting for game...")
-                        {
-                            ConnectionStatus = "Waiting for game...";
-                            ConnectionColor = Colors.Gray;
-                        }
-                    });
-                }
-            }
+            await _botApiService.SendCommandAsync(command);
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"ERROR checking game status: {ex.Message}");
+            await Shell.Current.DisplayAlert("Error", $"Failed to send command: {ex.Message}", "OK");
         }
     }
 
-    private void StartGameMonitoring()
-    {
-        if (_gameCheckTimer == null)
-        {
-            _gameCheckTimer = new System.Timers.Timer(3000); // Check every 3 seconds
-            _gameCheckTimer.Elapsed += OnTimerElapsed;
-            _gameCheckTimer.AutoReset = true;
-        }
-        _gameCheckTimer.Start();
-    }
-
-    private async void OnTimerElapsed(object? sender, ElapsedEventArgs e)
-    {
-        await CheckGameStatusAsync();
-    }
-
-    private void StopGameMonitoring()
-    {
-        if (_gameCheckTimer != null)
-        {
-            _gameCheckTimer.Stop();
-            _gameCheckTimer.Elapsed -= OnTimerElapsed;
-            _gameCheckTimer.Dispose();
-            _gameCheckTimer = null;
-        }
-    }
-
-    [RelayCommand]
     private async Task ConnectAsync()
     {
-        if (_signalRService == null)
-        {
-            System.Diagnostics.Debug.WriteLine("ERROR: Cannot connect - SignalRService is null");
-            if (Application.Current?.MainPage != null)
-            {
-                await Application.Current.MainPage.DisplayAlert("Error", 
-                    "SignalR service not initialized", "OK");
-            }
-            return;
-        }
-
         try
         {
             await _signalRService.ConnectAsync();
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"ERROR connecting: {ex.Message}");
-            System.Diagnostics.Debug.WriteLine($"Stack: {ex.StackTrace}");
-
-            if (Application.Current?.MainPage != null)
+            System.Diagnostics.Debug.WriteLine($"ERROR connecting to SignalR: {ex.Message}");
+            await MainThread.InvokeOnMainThreadAsync(() =>
             {
-                await Application.Current.MainPage.DisplayAlert("Connection Error", 
-                    $"Failed to connect to SignalR: {ex.Message}", "OK");
-            }
+                ConnectionStatus = "Connection Error";
+                ConnectionColor = Colors.Red;
+            });
         }
     }
 
-    [RelayCommand]
     private async Task DisconnectAsync()
     {
-        if (_signalRService == null)
-        {
-            return;
-        }
-
         try
         {
             await _signalRService.DisconnectAsync();
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"ERROR disconnecting: {ex.Message}");
-            // Ignore disconnect errors
+            System.Diagnostics.Debug.WriteLine($"ERROR disconnecting from SignalR: {ex.Message}");
         }
     }
 
@@ -233,43 +135,19 @@ public partial class LiveDashboardViewModel : ObservableObject, IDisposable
     {
         MainThread.BeginInvokeOnMainThread(() =>
         {
-            // Update all game state properties
+            // Update all properties from game state
             WorkerCount = state.WorkerCount;
             MilitaryCount = state.MilitaryCount;
             Minerals = state.Minerals;
             Gas = state.Gas;
             StrategyMode = state.StrategyMode;
-            Supply = $"{state.SupplyUsed}/{state.SupplyTotal}";
-            FrameCount = state.FrameCount;
-            GameTimeSeconds = state.GameTimeSeconds;
-            GameTime = FormatGameTime(state.GameTimeSeconds);
-            HasExpanded = state.HasExpanded;
-            EnemyScouted = state.EnemyScouted;
-            ExpandedText = state.HasExpanded ? "Yes" : "No";
-            ScoutedText = state.EnemyScouted ? "Yes" : "No";
+            Supply = $"{state.SupplyUsed} / {state.SupplyTotal}";
 
-            // Detect if game is actively running based on frame updates
-            if (state.FrameCount > _lastReceivedFrame)
+            // Update connection status
+            if (state.FrameCount > 0)
             {
-                _lastReceivedFrame = state.FrameCount;
-                _hasActiveGame = true;
-                
-                // Update status to show active game
-                if (ConnectionStatus != "Connected - Game Active")
-                {
-                    ConnectionStatus = "Connected - Game Active";
-                    ConnectionColor = Colors.Green;
-                }
-            }
-            else if (state.FrameCount == 0 || (state.FrameCount == _lastReceivedFrame && _lastReceivedFrame > 0))
-            {
-                // Frame count stopped increasing or is zero - game might have ended
-                if (_hasActiveGame)
-                {
-                    _hasActiveGame = false;
-                    ConnectionStatus = "Waiting for game...";
-                    ConnectionColor = Colors.Gray;
-                }
+                ConnectionStatus = "In Game";
+                ConnectionColor = Colors.Green;
             }
         });
     }
@@ -278,48 +156,44 @@ public partial class LiveDashboardViewModel : ObservableObject, IDisposable
     {
         MainThread.BeginInvokeOnMainThread(() =>
         {
-            IsConnected = isConnected;
-            
             if (isConnected)
             {
-                // Just connected - wait for data to determine game state
-                if (!_hasActiveGame)
-                {
-                    ConnectionStatus = "Connected - Waiting for game data...";
-                    ConnectionColor = Colors.Orange;
-                }
-                else
-                {
-                    ConnectionStatus = "Connected - Game Active";
-                    ConnectionColor = Colors.Green;
-                }
+                ConnectionStatus = "Connected";
+                ConnectionColor = Colors.Orange;
             }
             else
             {
-                // Disconnected
-                ConnectionStatus = "Connection lost - Reconnecting...";
+                ConnectionStatus = "Disconnected";
                 ConnectionColor = Colors.Red;
             }
         });
     }
 
-    private static string FormatGameTime(int seconds)
+    private async Task LoadOngoingMatchAsync()
     {
-        int minutes = seconds / 60;
-        int secs = seconds % 60;
-        return $"{minutes}:{secs:D2}";
+        try
+        {
+            var matches = await _matchRepository.GetMatchesAsync();
+            CurrentMatch = matches.FirstOrDefault(m => m.Result == "Ongoing");
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error loading ongoing match: {ex.Message}");
+        }
     }
 
     public void Dispose()
     {
-        // Unsubscribe from SignalR events to prevent memory leaks
+        if (_isDisposed)
+            return;
+
+        _isDisposed = true;
+
+        // Unsubscribe from SignalR events
         if (_signalRService != null)
         {
             _signalRService.GameStateReceived -= OnGameStateReceived;
             _signalRService.ConnectionChanged -= OnConnectionChanged;
         }
-
-        // Stop and dispose timer
-        StopGameMonitoring();
     }
 }
