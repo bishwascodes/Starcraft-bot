@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:MauiApp.ViewModels"
+             x:Class="MauiApp.Views.LiveDashboardPage"
+             x:DataType="vm:LiveDashboardViewModel"
+             Title="Live Dashboard"
+             BackgroundColor="#1a1a2e">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="20" Spacing="20">
+
+            <!-- Connection Status -->
+            <Frame BackgroundColor="#16213e" BorderColor="#0f3460" CornerRadius="8" Padding="15">
+                <VerticalStackLayout Spacing="10">
+                    <HorizontalStackLayout Spacing="10">
+                        <BoxView WidthRequest="20" HeightRequest="20" CornerRadius="10" Color="{Binding ConnectionColor}"/>
+                        <Label Text="{Binding ConnectionStatus}" FontSize="18" FontAttributes="Bold" TextColor="White" VerticalOptions="Center"/>
+                    </HorizontalStackLayout>
+                    <HorizontalStackLayout Spacing="10" HorizontalOptions="Fill">
+                        <Button Text="Connect" Command="{Binding ConnectCommand}" 
+                                BackgroundColor="#00d4ff" TextColor="#1a1a2e" 
+                                IsVisible="{Binding IsConnected, Converter={StaticResource InvertedBoolConverter}}"
+                                HorizontalOptions="FillAndExpand"/>
+                        <Button Text="Disconnect" Command="{Binding DisconnectCommand}" 
+                                BackgroundColor="#dc3545" TextColor="White"
+                                IsVisible="{Binding IsConnected}"
+                                HorizontalOptions="FillAndExpand"/>
+                    </HorizontalStackLayout>
+                    <Label Text="Click 'Connect' button to start receiving real-time updates" 
+                           FontSize="14" 
+                           TextColor="#aaa" 
+                           IsVisible="{Binding IsConnected, Converter={StaticResource InvertedBoolConverter}}"/>
+                </VerticalStackLayout>
+            </Frame>
+
+            <!-- Economy Card -->
+            <Frame BackgroundColor="#16213e" BorderColor="#0f3460" CornerRadius="8" Padding="20">
+                <VerticalStackLayout Spacing="15">
+                    <Label Text="Economy" FontSize="24" FontAttributes="Bold" TextColor="#00d4ff"/>
+                    
+                    <HorizontalStackLayout Spacing="10">
+                        <Label Text="Workers:" FontAttributes="Bold" TextColor="#aaa" VerticalOptions="Center"/>
+                        <Label Text="{Binding WorkerCount}" FontSize="32" FontAttributes="Bold" TextColor="White" HorizontalOptions="End"/>
+                    </HorizontalStackLayout>
+                    
+                    <HorizontalStackLayout Spacing="10">
+                        <Label Text="Minerals:" FontAttributes="Bold" TextColor="#aaa" VerticalOptions="Center"/>
+                        <Label Text="{Binding Minerals}" FontSize="32" FontAttributes="Bold" TextColor="White" HorizontalOptions="End"/>
+                    </HorizontalStackLayout>
+                    
+                    <HorizontalStackLayout Spacing="10">
+                        <Label Text="Gas:" FontAttributes="Bold" TextColor="#aaa" VerticalOptions="Center"/>
+                        <Label Text="{Binding Gas}" FontSize="32" FontAttributes="Bold" TextColor="White" HorizontalOptions="End"/>
+                    </HorizontalStackLayout>
+                </VerticalStackLayout>
+            </Frame>
+
+            <!-- Military Card -->
+            <Frame BackgroundColor="#16213e" BorderColor="#0f3460" CornerRadius="8" Padding="20">
+                <VerticalStackLayout Spacing="15">
+                    <Label Text="Military" FontSize="24" FontAttributes="Bold" TextColor="#00d4ff"/>
+                    
+                    <HorizontalStackLayout Spacing="10">
+                        <Label Text="Units:" FontAttributes="Bold" TextColor="#aaa" VerticalOptions="Center"/>
+                        <Label Text="{Binding MilitaryCount}" FontSize="32" FontAttributes="Bold" TextColor="White" HorizontalOptions="End"/>
+                    </HorizontalStackLayout>
+                    
+                    <HorizontalStackLayout Spacing="10">
+                        <Label Text="Supply:" FontAttributes="Bold" TextColor="#aaa" VerticalOptions="Center"/>
+                        <Label Text="{Binding Supply}" FontSize="32" FontAttributes="Bold" TextColor="White" HorizontalOptions="End"/>
+                    </HorizontalStackLayout>
+                </VerticalStackLayout>
+            </Frame>
+
+            <!-- Strategy Card -->
+            <Frame BackgroundColor="#16213e" BorderColor="#0f3460" CornerRadius="8" Padding="20">
+                <VerticalStackLayout Spacing="15">
+                    <Label Text="Strategy" FontSize="24" FontAttributes="Bold" TextColor="#00d4ff"/>
+                    
+                    <HorizontalStackLayout Spacing="10">
+                        <Label Text="Mode:" FontAttributes="Bold" TextColor="#aaa" VerticalOptions="Center"/>
+                        <Label Text="{Binding StrategyMode}" FontSize="32" FontAttributes="Bold" TextColor="White" HorizontalOptions="End"/>
+                    </HorizontalStackLayout>
+                    
+                    <HorizontalStackLayout Spacing="10">
+                        <Label Text="Frame:" FontAttributes="Bold" TextColor="#aaa" VerticalOptions="Center"/>
+                        <Label Text="{Binding FrameCount}" FontSize="32" FontAttributes="Bold" TextColor="White" HorizontalOptions="End"/>
+                    </HorizontalStackLayout>
+                    
+                    <HorizontalStackLayout Spacing="10">
+                        <Label Text="Game Time:" FontAttributes="Bold" TextColor="#aaa" VerticalOptions="Center"/>
+                        <Label Text="{Binding GameTime}" FontSize="32" FontAttributes="Bold" TextColor="White" HorizontalOptions="End"/>
+                    </HorizontalStackLayout>
+                </VerticalStackLayout>
+            </Frame>
+
+            <!-- Intel Card -->
+            <Frame BackgroundColor="#16213e" BorderColor="#0f3460" CornerRadius="8" Padding="20">
+                <VerticalStackLayout Spacing="15">
+                    <Label Text="Intel" FontSize="24" FontAttributes="Bold" TextColor="#00d4ff"/>
+                    
+                    <HorizontalStackLayout Spacing="10">
+                        <Label Text="Expanded:" FontAttributes="Bold" TextColor="#aaa" VerticalOptions="Center"/>
+                        <Label Text="{Binding ExpandedText}" FontSize="32" FontAttributes="Bold" TextColor="White" HorizontalOptions="End"/>
+                    </HorizontalStackLayout>
+                    
+                    <HorizontalStackLayout Spacing="10">
+                        <Label Text="Enemy Scouted:" FontAttributes="Bold" TextColor="#aaa" VerticalOptions="Center"/>
+                        <Label Text="{Binding ScoutedText}" FontSize="32" FontAttributes="Bold" TextColor="White" HorizontalOptions="End"/>
+                    </HorizontalStackLayout>
+                </VerticalStackLayout>
+            </Frame>
+
+        </VerticalStackLayout>
+    </ScrollView>
+
+</ContentPage>

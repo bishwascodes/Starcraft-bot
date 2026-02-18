@@ -12,8 +12,11 @@ public class MatchModel
     public DateTime? EndTime { get; set; }
     public int FinalWorkerCount { get; set; }
     public int FinalMilitaryCount { get; set; }
+    public int FinalMinerals { get; set; }
+    public int FinalGas { get; set; }
     public bool DidExpand { get; set; }
     public int UpgradesCompleted { get; set; }
+    public int TotalMilitaryCreated { get; set; }
     public int? DurationSeconds => EndTime.HasValue 
         ? (int)(EndTime.Value - StartTime).TotalSeconds 
         : null;
@@ -37,6 +40,7 @@ public interface IMatchApiService
 {
     Task<List<MatchModel>> GetAllMatchesAsync();
     Task<MatchStatisticsModel> GetStatisticsAsync();
+    Task<MatchModel?> UpdateMatchAsync(int id, UpdateMatchModel updateModel);
 }
 
 public interface IMatchCacheService

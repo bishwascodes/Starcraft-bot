@@ -66,6 +66,11 @@ public class Match
     public string? Race { get; set; }
     
     /// <summary>
+    /// Collection of game events for this match
+    /// </summary>
+    public ICollection<GameEvent> GameEvents { get; set; } = new List<GameEvent>();
+    
+    /// <summary>
     /// Match duration in seconds
     /// </summary>
     public int? DurationSeconds => EndTime.HasValue 

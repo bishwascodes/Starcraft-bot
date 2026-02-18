@@ -53,7 +53,7 @@ public class StarcraftDbContext : DbContext
 
             // Configure relationship
             entity.HasOne(e => e.Match)
-                .WithMany()
+                .WithMany(m => m.GameEvents)
                 .HasForeignKey(e => e.MatchId)
                 .OnDelete(DeleteBehavior.Cascade);
         });

@@ -12,6 +12,7 @@ public interface IMatchApiService
     Task<MatchModel?> GetMatchByIdAsync(int id);
     Task<MatchStatisticsModel> GetStatisticsAsync();
     Task<MatchModel?> GetOngoingMatchAsync();
+    Task<MatchModel?> UpdateMatchAsync(int id, UpdateMatchModel updateModel);
 }
 
 public class MatchApiService : IMatchApiService
@@ -78,6 +79,27 @@ public class MatchApiService : IMatchApiService
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Error fetching ongoing match: {ex.Message}");
+            return null;
+        }
+    }
+
+    public async Task<MatchModel?> UpdateMatchAsync(int id, UpdateMatchModel updateModel)
+    {
+        try
+        {
+            var response = await _httpClient.PutAsJsonAsync($"{BaseUrl}/{id}", updateModel);
+            
+            if (!response.IsSuccessStatusCode)
+            {
+                System.Diagnostics.Debug.WriteLine($"Error updating match {id}: {response.StatusCode}");
+                return null;
+            }
+
+            return await response.Content.ReadFromJsonAsync<MatchModel>();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error updating match {id}: {ex.Message}");
             return null;
         }
     }

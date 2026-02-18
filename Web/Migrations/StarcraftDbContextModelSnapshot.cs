@@ -104,12 +104,17 @@ namespace Web.Migrations
             modelBuilder.Entity("Web.Models.GameEvent", b =>
                 {
                     b.HasOne("Web.Models.Match", "Match")
-                        .WithMany()
+                        .WithMany("GameEvents")
                         .HasForeignKey("MatchId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.Navigation("Match");
+                });
+
+            modelBuilder.Entity("Web.Models.Match", b =>
+                {
+                    b.Navigation("GameEvents");
                 });
 #pragma warning restore 612, 618
         }

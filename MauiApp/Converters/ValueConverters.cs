@@ -2,31 +2,9 @@ using System.Globalization;
 
 namespace MauiApp.Converters;
 
-public class IsNotNullConverter : IValueConverter
-{
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        return value is not null;
-    }
-
-    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        throw new NotImplementedException();
-    }
-}
-
-public class InvertedBoolConverter : IValueConverter
-{
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        return value is bool b && !b;
-    }
-
-    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        return value is bool b && !b;
-    }
-}
+// NOTE: InvertedBoolConverter, IsNotNullConverter, and StringNotEmptyConverter
+// are now using built-in CommunityToolkit.Maui converters.
+// Only custom converters specific to this app are kept here.
 
 public class StatusToColorConverter : IValueConverter
 {

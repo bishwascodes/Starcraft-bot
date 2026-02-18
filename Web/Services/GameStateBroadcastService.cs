@@ -33,31 +33,28 @@ public class GameStateBroadcastService : BackgroundService
         {
             try
             {
-                // Only broadcast if bot is in an active game
-                if (_bot.InGame)
+                // Always broadcast game state (even when not in game for testing/monitoring)
+                var gameState = new GameStateDto
                 {
-                    var gameState = new GameStateDto
-                    {
-                        WorkerCount = _bot.WorkerCount,
-                        MilitaryCount = _bot.MilitaryCount,
-                        Minerals = _bot.Minerals,
-                        Gas = _bot.Gas,
-                        StrategyMode = _bot.CurrentStrategy.ToString(),
-                        SupplyUsed = _bot.SupplyUsed,
-                        SupplyTotal = _bot.SupplyTotal,
-                        HasExpanded = _bot.HasExpanded,
-                        EnemyScouted = _bot.EnemyLocationDiscovered,
-                        FrameCount = _bot.CurrentFrame,
-                        GameTimeSeconds = _bot.CurrentFrame / 24, // 24 frames per second
-                        Timestamp = DateTime.UtcNow
-                    };
+                    WorkerCount = _bot.WorkerCount,
+                    MilitaryCount = _bot.MilitaryCount,
+                    Minerals = _bot.Minerals,
+                    Gas = _bot.Gas,
+                    StrategyMode = _bot.CurrentStrategy.ToString(),
+                    SupplyUsed = _bot.SupplyUsed,
+                    SupplyTotal = _bot.SupplyTotal,
+                    HasExpanded = _bot.HasExpanded,
+                    EnemyScouted = _bot.EnemyLocationDiscovered,
+                    FrameCount = _bot.CurrentFrame,
+                    GameTimeSeconds = _bot.CurrentFrame / 24, // 24 frames per second
+                    Timestamp = DateTime.UtcNow
+                };
 
-                    await _hubContext.Clients.Group("GameUpdates")
-                        .SendAsync("ReceiveGameState", gameState, stoppingToken);
+                await _hubContext.Clients.Group("GameUpdates")
+                    .SendAsync("ReceiveGameState", gameState, stoppingToken);
 
-                    _logger.LogDebug("Broadcasted game state: Frame {Frame}, Workers: {Workers}, Military: {Military}",
-                        gameState.FrameCount, gameState.WorkerCount, gameState.MilitaryCount);
-                }
+                _logger.LogDebug("Broadcasted game state: Frame {Frame}, Workers: {Workers}, Military: {Military}",
+                    gameState.FrameCount, gameState.WorkerCount, gameState.MilitaryCount);
 
                 await Task.Delay(_broadcastInterval, stoppingToken);
             }

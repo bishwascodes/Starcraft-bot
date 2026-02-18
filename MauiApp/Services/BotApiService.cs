@@ -75,4 +75,19 @@ public class BotApiService : IBotApiService
             return false;
         }
     }
+
+    public async Task<bool> SetStrategyAsync(string strategy)
+    {
+        try
+        {
+            var strategyRequest = new { Strategy = strategy };
+            var response = await _httpClient.PostAsJsonAsync("/api/bot/strategy", strategyRequest);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error setting strategy: {ex.Message}");
+            return false;
+        }
+    }
 }

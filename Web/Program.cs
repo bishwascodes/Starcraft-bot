@@ -61,11 +61,20 @@ builder.Services.AddHostedService<GameStateBroadcastService>();
 
 var app = builder.Build();
 
-// Ensure database is created
+// Apply database migrations
 using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<StarcraftDbContext>();
-    dbContext.Database.EnsureCreated();
+
+    // Use EnsureCreated for testing environment to avoid migration conflicts
+    if (app.Environment.EnvironmentName == "Testing")
+    {
+        dbContext.Database.EnsureCreated();
+    }
+    else
+    {
+        dbContext.Database.Migrate();
+    }
 }
 
 // Configure the HTTP request pipeline.

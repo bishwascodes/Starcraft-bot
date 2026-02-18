@@ -41,6 +41,15 @@ namespace MauiApp
                 client.Timeout = TimeSpan.FromSeconds(10);
             });
 
+            builder.Services.AddHttpClient<IEventApiService, EventApiService>(client =>
+            {
+                client.BaseAddress = new Uri(apiUrl);
+                client.Timeout = TimeSpan.FromSeconds(10);
+            });
+
+            // Register SignalR Service
+            builder.Services.AddSingleton<ISignalRService, SignalRService>();
+
             // Register Data Services (Preferences-based - faster than SQLite)
             builder.Services.AddSingleton<IMatchCacheService, MatchCacheService>();
             builder.Services.AddSingleton<ISimpleMatchRepository, SimpleMatchRepository>();
@@ -52,6 +61,9 @@ namespace MauiApp
             builder.Services.AddTransient<HistoryViewModel>();
             builder.Services.AddTransient<AnalyticsViewModel>();
             builder.Services.AddTransient<MatchDetailViewModel>();
+            builder.Services.AddTransient<LiveDashboardViewModel>();
+            builder.Services.AddTransient<StrategyControlViewModel>();
+            builder.Services.AddTransient<EventTimelineViewModel>();
 
             // Register Pages
             builder.Services.AddTransient<MainPage>();
@@ -59,6 +71,9 @@ namespace MauiApp
             builder.Services.AddTransient<DashboardPage>();
             builder.Services.AddTransient<HistoryPage>();
             builder.Services.AddTransient<AnalyticsPage>();
+            builder.Services.AddTransient<LiveDashboardPage>();
+            builder.Services.AddTransient<StrategyControlPage>();
+            builder.Services.AddTransient<EventTimelinePage>();
 
 #if DEBUG
             builder.Logging.AddDebug();

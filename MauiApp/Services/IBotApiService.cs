@@ -7,4 +7,5 @@ public interface IBotApiService
     Task<BotStateModel?> GetBotStatusAsync();
     Task<bool> SendCommandAsync(string command);
     Task<bool> SetSpeedAsync(string speed);
+    Task<bool> SetStrategyAsync(string strategy);
 }

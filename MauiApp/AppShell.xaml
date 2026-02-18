@@ -13,6 +13,24 @@
             Route="dashboard" />
 
         <ShellContent
+            Title="Live"
+            Icon="chart.png"
+            ContentTemplate="{DataTemplate views:LiveDashboardPage}"
+            Route="live" />
+
+        <ShellContent
+            Title="Strategy"
+            Icon="settings.png"
+            ContentTemplate="{DataTemplate views:StrategyControlPage}"
+            Route="strategy" />
+
+        <ShellContent
+            Title="Events"
+            Icon="list.png"
+            ContentTemplate="{DataTemplate views:EventTimelinePage}"
+            Route="events" />
+
+        <ShellContent
             Title="History"
             Icon="list.png"
             ContentTemplate="{DataTemplate views:HistoryPage}"
