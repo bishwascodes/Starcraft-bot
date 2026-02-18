@@ -13,6 +13,12 @@
             Route="dashboard" />
 
         <ShellContent
+            Title="Commands"
+            Icon="grid.png"
+            ContentTemplate="{DataTemplate views:CommandsPage}"
+            Route="commands" />
+
+        <ShellContent
             Title="Events"
             Icon="list.png"
             ContentTemplate="{DataTemplate views:EventTimelinePage}"

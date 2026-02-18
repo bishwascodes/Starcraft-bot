@@ -1,0 +1,268 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:MauiApp.ViewModels"
+             x:Class="MauiApp.Views.CommandsPage"
+             x:DataType="vm:CommandsViewModel"
+             Title="Commands"
+             BackgroundColor="#1a1a2e">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="20" Spacing="25">
+
+            <!-- Header -->
+            <Label Text="Bot Commands" 
+                   FontSize="32" 
+                   FontAttributes="Bold" 
+                   TextColor="#00d4ff"
+                   HorizontalOptions="Center"
+                   Margin="0,0,0,10"/>
+
+            <!-- Status Message -->
+            <Frame BackgroundColor="#16213e" 
+                   BorderColor="#0f3460" 
+                   CornerRadius="8" 
+                   Padding="15"
+                   IsVisible="{Binding StatusMessage, Converter={StaticResource IsStringNotNullOrEmptyConverter}}">
+                <HorizontalStackLayout Spacing="10" HorizontalOptions="Center">
+                    <ActivityIndicator IsRunning="{Binding IsBusy}"
+                                       IsVisible="{Binding IsBusy}"
+                                       Color="#00d4ff"
+                                       WidthRequest="24"
+                                       HeightRequest="24"
+                                       VerticalOptions="Center"/>
+                    <Label Text="{Binding StatusMessage}"
+                           FontSize="18"
+                           FontAttributes="Bold"
+                           TextColor="{Binding StatusColor}"
+                           VerticalOptions="Center"/>
+                </HorizontalStackLayout>
+            </Frame>
+
+            <!-- Combat Commands Section -->
+            <Frame BackgroundColor="#16213e" BorderColor="#0f3460" CornerRadius="8" Padding="20">
+                <VerticalStackLayout Spacing="15">
+                    <Label Text="⚔️ Combat Commands" 
+                           FontSize="22" 
+                           FontAttributes="Bold" 
+                           TextColor="#ff4757"
+                           Margin="0,0,0,5"/>
+
+                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="10">
+                        <!-- Attack Button -->
+                        <Button Grid.Row="0" Grid.Column="0"
+                                Text="Attack"
+                                Command="{Binding SendCommandCommand}"
+                                CommandParameter="attack"
+                                BackgroundColor="#ff4757"
+                                TextColor="White"
+                                FontSize="18"
+                                FontAttributes="Bold"
+                                HeightRequest="70"
+                                CornerRadius="8"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
+
+                        <!-- Defend Button -->
+                        <Button Grid.Row="0" Grid.Column="1"
+                                Text="Defend"
+                                Command="{Binding SendCommandCommand}"
+                                CommandParameter="defend"
+                                BackgroundColor="#ffa502"
+                                TextColor="White"
+                                FontSize="18"
+                                FontAttributes="Bold"
+                                HeightRequest="70"
+                                CornerRadius="8"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
+
+                        <!-- Emergency Defense Button -->
+                        <Button Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
+                                Text="🚨 Emergency Defense"
+                                Command="{Binding SendCommandCommand}"
+                                CommandParameter="emergency_defense"
+                                BackgroundColor="#ff6348"
+                                TextColor="White"
+                                FontSize="18"
+                                FontAttributes="Bold"
+                                HeightRequest="70"
+                                CornerRadius="8"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
+                    </Grid>
+                </VerticalStackLayout>
+            </Frame>
+
+            <!-- Economy Commands Section -->
+            <Frame BackgroundColor="#16213e" BorderColor="#0f3460" CornerRadius="8" Padding="20">
+                <VerticalStackLayout Spacing="15">
+                    <Label Text="💰 Economy Commands" 
+                           FontSize="22" 
+                           FontAttributes="Bold" 
+                           TextColor="#2ecc71"
+                           Margin="0,0,0,5"/>
+
+                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="10">
+                        <!-- Build Workers Button -->
+                        <Button Grid.Row="0" Grid.Column="0"
+                                Text="Build Workers"
+                                Command="{Binding SendCommandCommand}"
+                                CommandParameter="build_workers"
+                                BackgroundColor="#2ecc71"
+                                TextColor="White"
+                                FontSize="18"
+                                FontAttributes="Bold"
+                                HeightRequest="70"
+                                CornerRadius="8"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
+
+                        <!-- Build Military Button -->
+                        <Button Grid.Row="0" Grid.Column="1"
+                                Text="Build Military"
+                                Command="{Binding SendCommandCommand}"
+                                CommandParameter="build_military"
+                                BackgroundColor="#27ae60"
+                                TextColor="White"
+                                FontSize="18"
+                                FontAttributes="Bold"
+                                HeightRequest="70"
+                                CornerRadius="8"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
+
+                        <!-- Build Supply Button -->
+                        <Button Grid.Row="1" Grid.Column="0"
+                                Text="Build Supply"
+                                Command="{Binding SendCommandCommand}"
+                                CommandParameter="build_supply"
+                                BackgroundColor="#16a085"
+                                TextColor="White"
+                                FontSize="18"
+                                FontAttributes="Bold"
+                                HeightRequest="70"
+                                CornerRadius="8"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
+
+                        <!-- Build Production Button -->
+                        <Button Grid.Row="1" Grid.Column="1"
+                                Text="Build Production"
+                                Command="{Binding SendCommandCommand}"
+                                CommandParameter="build_production"
+                                BackgroundColor="#1abc9c"
+                                TextColor="White"
+                                FontSize="18"
+                                FontAttributes="Bold"
+                                HeightRequest="70"
+                                CornerRadius="8"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
+                    </Grid>
+                </VerticalStackLayout>
+            </Frame>
+
+            <!-- Strategy Commands Section -->
+            <Frame BackgroundColor="#16213e" BorderColor="#0f3460" CornerRadius="8" Padding="20">
+                <VerticalStackLayout Spacing="15">
+                    <Label Text="🎯 Strategy Commands" 
+                           FontSize="22" 
+                           FontAttributes="Bold" 
+                           TextColor="#3498db"
+                           Margin="0,0,0,5"/>
+
+                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="10">
+                        <!-- Expand Button -->
+                        <Button Grid.Row="0" Grid.Column="0"
+                                Text="Expand"
+                                Command="{Binding SendCommandCommand}"
+                                CommandParameter="expand"
+                                BackgroundColor="#3498db"
+                                TextColor="White"
+                                FontSize="18"
+                                FontAttributes="Bold"
+                                HeightRequest="70"
+                                CornerRadius="8"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
+
+                        <!-- Scout Button -->
+                        <Button Grid.Row="0" Grid.Column="1"
+                                Text="Scout"
+                                Command="{Binding SendCommandCommand}"
+                                CommandParameter="scout"
+                                BackgroundColor="#2980b9"
+                                TextColor="White"
+                                FontSize="18"
+                                FontAttributes="Bold"
+                                HeightRequest="70"
+                                CornerRadius="8"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
+
+                        <!-- All In Button -->
+                        <Button Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
+                                Text="🔥 All In"
+                                Command="{Binding SendCommandCommand}"
+                                CommandParameter="all_in"
+                                BackgroundColor="#8e44ad"
+                                TextColor="White"
+                                FontSize="18"
+                                FontAttributes="Bold"
+                                HeightRequest="70"
+                                CornerRadius="8"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
+                    </Grid>
+                </VerticalStackLayout>
+            </Frame>
+
+            <!-- Game Speed Commands Section -->
+            <Frame BackgroundColor="#16213e" BorderColor="#0f3460" CornerRadius="8" Padding="20">
+                <VerticalStackLayout Spacing="15">
+                    <Label Text="⚡ Game Speed" 
+                           FontSize="22" 
+                           FontAttributes="Bold" 
+                           TextColor="#f39c12"
+                           Margin="0,0,0,5"/>
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                        <!-- Speed Fast Button -->
+                        <Button Grid.Column="0"
+                                Text="Fast"
+                                Command="{Binding SendCommandCommand}"
+                                CommandParameter="speed_fast"
+                                BackgroundColor="#f39c12"
+                                TextColor="White"
+                                FontSize="18"
+                                FontAttributes="Bold"
+                                HeightRequest="70"
+                                CornerRadius="8"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
+
+                        <!-- Speed Normal Button -->
+                        <Button Grid.Column="1"
+                                Text="Normal"
+                                Command="{Binding SendCommandCommand}"
+                                CommandParameter="speed_normal"
+                                BackgroundColor="#e67e22"
+                                TextColor="White"
+                                FontSize="18"
+                                FontAttributes="Bold"
+                                HeightRequest="70"
+                                CornerRadius="8"
+                                IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
+                    </Grid>
+                </VerticalStackLayout>
+            </Frame>
+
+            <!-- Info Section -->
+            <Frame BackgroundColor="#16213e" BorderColor="#0f3460" CornerRadius="8" Padding="20">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="ℹ️ Command Info" 
+                           FontSize="20" 
+                           FontAttributes="Bold" 
+                           TextColor="#00d4ff"/>
+                    <Label TextColor="#95a5a6" FontSize="14" LineHeight="1.4">
+                        <Label.Text>
+Commands are sent to the active bot during gameplay. Make sure the bot is in a game before sending commands. Each command will override previous instructions and adapt the bot's strategy accordingly.
+                        </Label.Text>
+                    </Label>
+                </VerticalStackLayout>
+            </Frame>
+
+        </VerticalStackLayout>
+    </ScrollView>
+
+</ContentPage>

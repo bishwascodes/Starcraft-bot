@@ -372,16 +372,20 @@ public class MyStarcraftBot : DefaultBWListener
             }
         }
 
-        // Strategy-based worker targets
+        // IMPROVED: Get to 15 workers quickly, then focus on army with occasional worker production
         int workerTarget = CurrentStrategy switch
         {
-            BotStrategy.Aggressive => 20,
-            BotStrategy.Economic => 40,
-            BotStrategy.Defensive => 30,
-            _ => MilitaryCount >= 5 ? 24 : 16 // Balanced
+            BotStrategy.Aggressive => 15, // Get 15 then army focus
+            BotStrategy.Economic => 30,   // Economic still builds more
+            BotStrategy.Defensive => 18,  // Defense builds slightly more
+            _ => 15 // Balanced: 15 workers then army focus!
         };
 
-        if (WorkerCount < workerTarget)
+        // Build workers up to 15, then only build if we have excess minerals (400+)
+        bool shouldBuildWorker = WorkerCount < workerTarget || 
+                                (WorkerCount < 24 && Minerals >= 400 && MilitaryCount >= 10);
+
+        if (shouldBuildWorker)
         {
             foreach (var baseUnit in bases)
             {
@@ -397,6 +401,12 @@ public class MyStarcraftBot : DefaultBWListener
                     }
                 }
             }
+        }
+
+        // IMPROVED: Auto-assign workers to gas when we have 12+ workers
+        if (WorkerCount >= 12)
+        {
+            AssignWorkersToGas();
         }
 
         // Improved supply management - Build when within 2 supply of max
@@ -428,8 +438,8 @@ public class MyStarcraftBot : DefaultBWListener
                        u.IsCompleted())
             .ToList();
 
-        // Build first production building after 10 workers
-        if (productionBuildings.Count == 0 && WorkerCount >= 10)
+        // IMPROVED: Build first production building after 8 workers (earlier start!)
+        if (productionBuildings.Count == 0 && WorkerCount >= 8)
         {
             if (_frameCount % 120 == 0)
             {
@@ -439,30 +449,45 @@ public class MyStarcraftBot : DefaultBWListener
             return;
         }
 
-        // Build second production building after 12 military units for faster production
-        if (productionBuildings.Count == 1 && MilitaryCount >= 12 && Minerals >= 200)
+        // IMPROVED: Build multiple production buildings aggressively (3-5 total)
+        int productionTarget = CurrentStrategy switch
         {
-            Log($"Building second production building for faster army production!");
+            BotStrategy.Aggressive => 5, // Aggressive builds 5 production
+            BotStrategy.Economic => 3,   // Economic builds 3
+            BotStrategy.Defensive => 4,  // Defensive builds 4
+            _ => 4 // Balanced: 4 production buildings
+        };
+
+        // Build second production when we have first + 6 military OR 200 minerals
+        if (productionBuildings.Count == 1 && (MilitaryCount >= 6 || Minerals >= 200))
+        {
+            Log($"Building second production building!");
+            BuildProductionBuilding();
+        }
+        // Build third production when we have 10+ military
+        else if (productionBuildings.Count == 2 && MilitaryCount >= 10 && Minerals >= 150)
+        {
+            Log($"Building third production building for massive army!");
+            BuildProductionBuilding();
+        }
+        // Build fourth and fifth based on target
+        else if (productionBuildings.Count < productionTarget && MilitaryCount >= 12 && Minerals >= 200)
+        {
+            Log($"Building production #{productionBuildings.Count + 1} (Target: {productionTarget})");
             BuildProductionBuilding();
         }
 
-        // Build advanced production building for diverse army composition
-        if (!_advancedProductionBuilt && MilitaryCount >= 8 && Minerals >= 150)
+        // Build advanced production building for unit diversity
+        if (!_advancedProductionBuilt && MilitaryCount >= 6 && Minerals >= 150)
         {
             BuildAdvancedProductionBuilding();
         }
 
-        // Strategy-based military targets (Feature 2)
-        int militaryTarget = CurrentStrategy switch
-        {
-            BotStrategy.Aggressive => 25,
-            BotStrategy.Economic => 15,
-            BotStrategy.Defensive => 20,
-            _ => 30 // Balanced
-        };
+        // IMPROVED: Continuous military production - never stop until 40+ units!
+        int militaryTarget = 40; // Always build to 40+ for powerhouse army
 
-        // Train military units continuously based on strategy
-        if (MilitaryCount < militaryTarget)
+        // Train military units AGGRESSIVELY from ALL production buildings
+        if (MilitaryCount < militaryTarget || Minerals >= 300)
         {
             foreach (var building in productionBuildings)
             {
@@ -473,17 +498,27 @@ public class MyStarcraftBot : DefaultBWListener
                     {
                         building.Train(militaryType.Value);
                         BotMode = "Building Army";
-                        Log($"Training {militaryType.Value} - Military will be {MilitaryCount + 1} (Target: {militaryTarget}, Strategy: {CurrentStrategy})");
-                        break;
+                        if (_frameCount % 60 == 0) // Log less frequently
+                        {
+                            Log($"Training {militaryType.Value} - Army size: {MilitaryCount + 1}");
+                        }
                     }
                 }
             }
         }
 
         // Update bot mode based on military strength
-        if (MilitaryCount >= 15)
+        if (MilitaryCount >= 20)
         {
-            BotMode = "Ready to Attack";
+            BotMode = "POWERHOUSE - Ready to Dominate";
+            if (MilitaryCount == 20)
+            {
+                Log($"★★★ POWERHOUSE ACHIEVED: 20 military units! Total created: {_militaryUnitsCreated} ★★★");
+            }
+        }
+        else if (MilitaryCount >= 15)
+        {
+            BotMode = "Strong Army - Building Power";
             if (MilitaryCount == 15)
             {
                 Log($"MILESTONE: 15 military units! Total created: {_militaryUnitsCreated}");
@@ -507,32 +542,46 @@ public class MyStarcraftBot : DefaultBWListener
             return; // AggressiveDefense handles everything
         }
 
-        // Auto-attack when reaching 8 units (early pressure!)
-        if (MilitaryCount >= 8 && MilitaryCount < 15 && _frameCount % 480 == 0)
+        // IMPROVED: Wait for POWERHOUSE army of 20+ before main attack!
+        if (MilitaryCount >= 20 && BotMode.Contains("POWERHOUSE"))
         {
-            Log($"Applying early pressure with {MilitaryCount} units!");
+            Log($"★★★ LAUNCHING DOMINANT ATTACK with {MilitaryCount} units! ★★★");
+            AttackEnemy();
+            BotMode = "Dominating Enemy";
+        }
+        // Optional early pressure with 12+ units for aggressive strategies
+        else if (MilitaryCount >= 12 && CurrentStrategy == BotStrategy.Aggressive && _frameCount % 600 == 0)
+        {
+            Log($"Aggressive strategy: Early pressure with {MilitaryCount} units!");
             AttackEnemy();
         }
 
-        // Auto-attack when reaching 15+ units
-        if (MilitaryCount >= 15 && BotMode == "Ready to Attack")
-        {
-            Log($"Launching main attack with {MilitaryCount} units!");
-            AttackEnemy();
-            BotMode = "Attacking";
-        }
-
-        // Keep military near base if idle and not enough units
-        if (MilitaryCount < 8)
+        // IMPROVED: Keep military in defensive formation until ready (20+ units)
+        if (MilitaryCount < 20)
         {
             var baseLocation = _self.GetStartLocation();
-            var rallyPoint = new Position(baseLocation.X * 32 + 128, baseLocation.Y * 32 + 128);
+            var rallyPoint = new Position(baseLocation.X * 32 + 160, baseLocation.Y * 32 + 160);
 
             foreach (var unit in military)
             {
                 if (unit.IsIdle())
                 {
                     unit.Move(rallyPoint);
+                }
+            }
+        }
+        // Once we have 20+, group them and prepare for coordinated attack
+        else if (MilitaryCount >= 20)
+        {
+            var baseLocation = _self.GetStartLocation();
+            var attackStagingPoint = new Position(baseLocation.X * 32 + 256, baseLocation.Y * 32 + 256);
+
+            // Group army at staging point before attack
+            foreach (var unit in military)
+            {
+                if (unit.IsIdle() && unit.GetPosition().GetDistance(attackStagingPoint) > 5 * 32)
+                {
+                    unit.Move(attackStagingPoint);
                 }
             }
         }
@@ -909,7 +958,7 @@ public class MyStarcraftBot : DefaultBWListener
     {
         if (Game == null || _self == null) return;
 
-        BotMode = "Attacking";
+        BotMode = "★ ATTACKING - DESTROY ENEMY ★";
 
         var military = _self.GetUnits()
             .Where(u => u.GetUnitType().CanAttack() && 
@@ -923,6 +972,14 @@ public class MyStarcraftBot : DefaultBWListener
             return;
         }
 
+        // IMPROVED: Only attack with 20+ units for dominant force
+        if (military.Count < 20)
+        {
+            Log($"Attack delayed: Need 20+ units (have {military.Count}). Building more forces...");
+            BotMode = "Building Attack Force";
+            return;
+        }
+
         // Log attack event only once per attack wave
         if (!_attackEventLogged)
         {
@@ -931,12 +988,20 @@ public class MyStarcraftBot : DefaultBWListener
             HasSentAttack = true;
         }
 
+        // IMPROVED: Smart target selection
         var enemies = Game.GetAllUnits().Where(u => u.GetPlayer().IsEnemy(_self)).ToList();
-        Unit? target = enemies.OrderBy(e => e.GetUnitType().IsWorker() ? 1 : 0).FirstOrDefault(); // Prioritize non-workers
+        
+        // Priority: 1) Production buildings 2) Military units 3) Workers 4) Other buildings
+        var target = enemies
+            .OrderBy(e => e.GetUnitType().IsBuilding() ?
+                        (e.GetUnitType().CanProduce() ? 1 : 4) : // Production first, other buildings last
+                        (e.GetUnitType().IsWorker() ? 3 : 2)) // Military second, workers third
+            .ThenBy(e => e.GetHitPoints())
+            .FirstOrDefault();
 
         if (target != null)
         {
-            Log($"Attacking {target.GetUnitType()} with {military.Count} units!");
+            Log($"★★★ ATTACKING {target.GetUnitType()} with {military.Count} units! ★★★");
             foreach (var unit in military)
             {
                 unit.Attack(target);
@@ -944,15 +1009,17 @@ public class MyStarcraftBot : DefaultBWListener
         }
         else
         {
+            // If no visible enemies, attack-move to enemy base
             var enemyStartLocations = Game.GetStartLocations()
                 .Where(loc => loc != _self.GetStartLocation())
                 .ToList();
 
             if (enemyStartLocations.Count > 0)
             {
-                var targetLocation = enemyStartLocations.First();
+                var targetLocation = EnemyLocationDiscovered && EnemyBaseLocation != null ?
+                    EnemyBaseLocation.Value : enemyStartLocations.First();
                 var position = new Position(targetLocation.X * 32, targetLocation.Y * 32);
-                Log($"Attack-moving {military.Count} units to enemy base: {position}");
+                Log($"★★★ Attack-moving {military.Count} units to enemy base: {position} ★★★");
                 foreach (var unit in military)
                 {
                     unit.Attack(position);
@@ -965,7 +1032,7 @@ public class MyStarcraftBot : DefaultBWListener
     {
         if (Game == null || _self == null) return;
 
-        BotMode = "Defending";
+        BotMode = "Defending - Strategic Retreat";
 
         var military = _self.GetUnits()
             .Where(u => u.GetUnitType().CanAttack() && 
@@ -975,6 +1042,28 @@ public class MyStarcraftBot : DefaultBWListener
 
         var baseLocation = _self.GetStartLocation();
         var basePosition = new Position(baseLocation.X * 32, baseLocation.Y * 32);
+
+        // IMPROVED: HIDE WORKERS when in defense mode!
+        var workers = _self.GetUnits()
+            .Where(u => u.GetUnitType().IsWorker())
+            .ToList();
+
+        // Move workers to safer location (away from frontline)
+        var safePoint = new Position(baseLocation.X * 32 - 200, baseLocation.Y * 32 - 200);
+        int workersHidden = 0;
+        foreach (var worker in workers)
+        {
+            // Only hide workers that are gathering, not building
+            if (worker.IsGatheringMinerals() || worker.IsGatheringGas())
+            {
+                worker.Move(safePoint);
+                workersHidden++;
+            }
+        }
+        if (workersHidden > 0 && _frameCount % 240 == 0)
+        {
+            Log($"Hiding {workersHidden} workers from enemy!");
+        }
 
         // Find nearest enemy
         var nearbyEnemies = Game.GetAllUnits()
@@ -992,27 +1081,17 @@ public class MyStarcraftBot : DefaultBWListener
             {
                 unit.Attack(target);
             }
-
-            // Workers fight back if enemy is very close (emergency)
-            if (nearbyEnemies.Count >= military.Count && nearbyEnemies[0].GetPosition().GetDistance(basePosition) < 10 * 32)
-            {
-                var workers = _self.GetUnits()
-                    .Where(u => u.GetUnitType().IsWorker())
-                    .Take(5) // Send 5 workers to help
-                    .ToList();
-
-                Log($"EMERGENCY! Sending {workers.Count} workers to defend!");
-                foreach (var worker in workers)
-                {
-                    worker.Attack(target);
-                }
-            }
         }
         else
         {
+            // Position military at defensive chokepoint
+            var defensivePosition = new Position(baseLocation.X * 32 + 100, baseLocation.Y * 32 + 100);
             foreach (var unit in military)
             {
-                unit.Move(basePosition);
+                if (unit.IsIdle())
+                {
+                    unit.Move(defensivePosition);
+                }
             }
         }
     }
@@ -1021,75 +1100,64 @@ public class MyStarcraftBot : DefaultBWListener
     {
         if (Game == null || _self == null) return;
 
-        BotMode = "COUNTER-ATTACK";
+        BotMode = "⚔️ COUNTER-ATTACK MODE ⚔️";
 
         var baseLocation = _self.GetStartLocation();
         var basePosition = new Position(baseLocation.X * 32, baseLocation.Y * 32);
 
-        // Get ALL military units for defense
+        // Get ALL military units for AGGRESSIVE counter-attack
         var military = _self.GetUnits()
             .Where(u => u.GetUnitType().CanAttack() && 
                        !u.GetUnitType().IsWorker() && 
                        !u.GetUnitType().IsBuilding())
             .ToList();
 
-        // Find ALL nearby enemy units (expanded range)
+        // Find ALL nearby enemy units (expanded detection range)
         var nearbyEnemies = Game.GetAllUnits()
             .Where(u => u.GetPlayer().IsEnemy(_self) && 
-                       u.GetPosition().GetDistance(basePosition) < 25 * 32)
+                       u.GetPosition().GetDistance(basePosition) < 30 * 32) // Wider detection
             .ToList();
 
         if (nearbyEnemies.Count == 0) return;
 
-        // Prioritize targets: Combat units > Workers > Buildings
+        // IMPROVED: Prioritize targets strategically
+        // Priority: 1) Enemy military 2) Workers 3) Production buildings 4) Other buildings
         var prioritizedEnemies = nearbyEnemies
-            .OrderBy(e => e.GetUnitType().IsWorker() ? 2 : 0)  // Workers get priority 2
-            .ThenBy(e => e.GetUnitType().IsBuilding() ? 3 : 1) // Combat units get priority 1, buildings 3
-            .ThenBy(e => e.GetPosition().GetDistance(basePosition)) // Then by distance
+            .OrderBy(e => e.GetUnitType().IsBuilding() ? 
+                         (e.GetUnitType().CanProduce() ? 3 : 4) : // Production=3, Other=4
+                         (e.GetUnitType().IsWorker() ? 2 : 1)) // Military=1, Worker=2
+            .ThenBy(e => e.GetPosition().GetDistance(basePosition))
             .ToList();
 
         var primaryTarget = prioritizedEnemies.First();
 
-        Log($"Counter-attacking {nearbyEnemies.Count} enemies! Primary target: {primaryTarget.GetUnitType()}");
+        Log($"⚔️ COUNTER-ATTACKING {nearbyEnemies.Count} enemies! Focus: {primaryTarget.GetUnitType()} ⚔️");
 
-        // Assign military units to attack
+        // AGGRESSIVE COUNTER: All military attacks immediately!
         foreach (var unit in military)
         {
-            // If unit is idle or far from combat, send to primary target
-            if (unit.IsIdle() || unit.GetPosition().GetDistance(primaryTarget.GetPosition()) > 8 * 32)
-            {
-                unit.Attack(primaryTarget);
-            }
-            // Otherwise let the unit continue attacking its current target
+            unit.Attack(primaryTarget);
         }
 
-        // Emergency worker defense if we're heavily outnumbered
-        var threatLevel = nearbyEnemies.Count(e => !e.GetUnitType().IsWorker());
-        if (threatLevel > military.Count * 1.5 && primaryTarget.GetPosition().GetDistance(basePosition) < 12 * 32)
+        // IMPROVED: Worker defense - only if base is in CRITICAL danger
+        var criticalThreat = nearbyEnemies.Count(e => !e.GetUnitType().IsWorker() && !e.GetUnitType().IsBuilding());
+        bool baseInDanger = criticalThreat > 0 && primaryTarget.GetPosition().GetDistance(basePosition) < 10 * 32;
+        
+        if (baseInDanger && military.Count < criticalThreat)
         {
             var workers = _self.GetUnits()
                 .Where(u => u.GetUnitType().IsWorker())
                 .OrderBy(w => w.GetPosition().GetDistance(primaryTarget.GetPosition()))
-                .Take(Math.Min(8, threatLevel)) // Send up to 8 workers
+                .Take(Math.Min(5, criticalThreat)) // Send 5 workers max
                 .ToList();
 
             if (workers.Count > 0)
             {
-                Log($"CRITICAL THREAT! Mobilizing {workers.Count} workers to assist defense!");
+                Log($"⚠️ CRITICAL! {workers.Count} workers joining counter-attack! ⚠️");
                 foreach (var worker in workers)
                 {
                     worker.Attack(primaryTarget);
                 }
-            }
-        }
-
-        // Attack-move idle units to base position to intercept enemies
-        var idleUnits = military.Where(u => u.IsIdle()).ToList();
-        if (idleUnits.Count > 0)
-        {
-            foreach (var unit in idleUnits)
-            {
-                unit.Attack(basePosition);
             }
         }
     }
@@ -1211,8 +1279,8 @@ public class MyStarcraftBot : DefaultBWListener
     {
         if (Game == null || _self == null || _hasExpanded) return;
 
-        // Expand after reaching good economy (16 workers, 400 minerals)
-        if (WorkerCount >= 16 && Minerals >= 400)
+        // IMPROVED: Expand earlier (at 12 workers instead of 16) and with 350 minerals
+        if (WorkerCount >= 12 && Minerals >= 350)
         {
             BuildExpansion();
         }
@@ -1376,20 +1444,26 @@ public class MyStarcraftBot : DefaultBWListener
     {
         if (Game == null || _self == null) return;
 
-        // Strategy-based defensive building targets (Feature 2)
+        // IMPROVED: Build 3-5 defensive structures based on strategy
         int defenseTarget = CurrentStrategy switch
         {
-            BotStrategy.Defensive => 5, // Defensive builds 5+ defenses
-            BotStrategy.Economic => 2,  // Economic builds some defenses
-            BotStrategy.Aggressive => 1, // Aggressive minimal defenses
-            _ => 3 // Balanced
+            BotStrategy.Defensive => 5, // Defensive builds 5 defenses!
+            BotStrategy.Economic => 3,  // Economic builds 3 defenses
+            BotStrategy.Aggressive => 2, // Aggressive builds 2 defenses
+            _ => 4 // Balanced: 4 defensive structures
         };
 
         if (_defensiveBuildingsBuilt >= defenseTarget) return;
 
-        // Build defensive structures based on strategy
-        if (WorkerCount >= 12 && Minerals >= 150)
+        // Build defensive structures earlier and more aggressively
+        if (WorkerCount >= 10 && Minerals >= 150)
         {
+            BuildDefensiveStructure();
+        }
+        // If we have excess minerals, build more defenses
+        else if (Minerals >= 400 && _defensiveBuildingsBuilt < defenseTarget)
+        {
+            Log($"Excess minerals! Building defensive structure #{_defensiveBuildingsBuilt + 1}");
             BuildDefensiveStructure();
         }
     }
@@ -1531,16 +1605,24 @@ public class MyStarcraftBot : DefaultBWListener
 
         var buildingType = productionBuilding.GetUnitType();
 
-        // Basic production buildings: build basic units
+        // IMPROVED: Better unit composition - mix basic and advanced units
         if (buildingType == UnitType.Protoss_Gateway)
         {
             // Mix Zealots and Dragoons if we have Cybernetics Core
             var hasCyberCore = _self.GetUnits()
                 .Any(u => u.GetUnitType() == UnitType.Protoss_Cybernetics_Core && u.IsCompleted());
 
-            if (hasCyberCore && MilitaryCount % 3 == 0) // Every 3rd unit is a Dragoon
-                return UnitType.Protoss_Dragoon;
+            if (hasCyberCore && Gas >= 50)
+            {
+                // Build 2 Zealots for every 1 Dragoon (balanced composition)
+                if (MilitaryCount % 3 != 2)
+                    return UnitType.Protoss_Dragoon;
+            }
             return UnitType.Protoss_Zealot;
+        }
+        else if (buildingType == UnitType.Protoss_Cybernetics_Core)
+        {
+            return UnitType.Protoss_Dragoon;
         }
         else if (buildingType == UnitType.Terran_Barracks)
         {
@@ -1553,6 +1635,9 @@ public class MyStarcraftBot : DefaultBWListener
         // Advanced production buildings: build advanced units
         else if (buildingType == UnitType.Terran_Factory)
         {
+            // Mix Vultures and Tanks if we have gas
+            if (Gas >= 100 && MilitaryCount % 4 == 0)
+                return UnitType.Terran_Siege_Tank_Tank_Mode;
             return UnitType.Terran_Vulture;
         }
         else if (buildingType == UnitType.Zerg_Hydralisk_Den)
@@ -1601,6 +1686,106 @@ public class MyStarcraftBot : DefaultBWListener
             var baseLocation = _self.GetStartLocation();
             var basePosition = new Position(baseLocation.X * 32, baseLocation.Y * 32);
             _scoutUnit.Move(basePosition);
+        }
+    }
+
+    /// <summary>
+    /// IMPROVED: Assign workers to gas harvesting for advanced units
+    /// </summary>
+    private void AssignWorkersToGas()
+    {
+        if (Game == null || _self == null) return;
+
+        // Get gas refineries
+        var gasRefineries = _self.GetUnits()
+            .Where(u => u.GetUnitType().IsRefinery() && u.IsCompleted())
+            .ToList();
+
+        // Build gas refinery if we have 12+ workers and no refinery yet
+        if (gasRefineries.Count == 0 && WorkerCount >= 12 && Minerals >= 100)
+        {
+            BuildGasRefinery();
+            return;
+        }
+
+        // Assign 3 workers to each gas refinery
+        foreach (var refinery in gasRefineries)
+        {
+            var workersOnGas = _self.GetUnits()
+                .Count(u => u.GetUnitType().IsWorker() && 
+                           u.IsGatheringGas() && 
+                           u.GetOrderTarget() == refinery);
+
+            if (workersOnGas < 3)
+            {
+                // Find idle workers or mineral gatherers
+                var worker = _self.GetUnits()
+                    .Where(u => u.GetUnitType().IsWorker() && 
+                               (u.IsIdle() || u.IsGatheringMinerals()))
+                    .OrderBy(w => w.GetDistance(refinery))
+                    .FirstOrDefault();
+
+                if (worker != null)
+                {
+                    worker.Gather(refinery);
+                    if (_frameCount % 240 == 0)
+                    {
+                        Log($"Assigning worker to gas refinery ({workersOnGas + 1}/3)");
+                    }
+                }
+            }
+        }
+
+        // Build second gas refinery if we have expansion or 18+ workers
+        if (gasRefineries.Count == 1 && (_hasExpanded || WorkerCount >= 18) && Minerals >= 100)
+        {
+            BuildGasRefinery();
+        }
+    }
+
+    /// <summary>
+    /// Build gas refinery for gas harvesting
+    /// </summary>
+    private void BuildGasRefinery()
+    {
+        if (Game == null || _self == null) return;
+
+        var refineryType = _race switch
+        {
+            Race.Protoss => UnitType.Protoss_Assimilator,
+            Race.Terran => UnitType.Terran_Refinery,
+            Race.Zerg => UnitType.Zerg_Extractor,
+            _ => (UnitType?)null
+        };
+
+        if (refineryType == null || !CanAfford(refineryType.Value)) return;
+
+        // Find geysers near our bases
+        var baseLocation = _self.GetStartLocation();
+        var basePosition = new Position(baseLocation.X * 32, baseLocation.Y * 32);
+
+        var geyser = Game.GetGeysers()
+            .Where(g => g.GetPosition().GetDistance(basePosition) < 15 * 32 &&
+                       !_self.GetUnits().Any(u => u.GetUnitType().IsRefinery() && 
+                                                 u.GetTilePosition() == g.GetTilePosition()))
+            .OrderBy(g => g.GetPosition().GetDistance(basePosition))
+            .FirstOrDefault();
+
+        if (geyser == null)
+        {
+            Log("No available geysers found for refinery");
+            return;
+        }
+
+        var builder = _self.GetUnits()
+            .Where(u => u.GetUnitType().IsWorker() && (u.IsIdle() || u.IsGatheringMinerals()))
+            .OrderBy(w => w.GetDistance(geyser))
+            .FirstOrDefault();
+
+        if (builder != null)
+        {
+            builder.Build(refineryType.Value, geyser.GetTilePosition());
+            Log($"Building {refineryType.Value} for gas harvesting");
         }
     }
 
