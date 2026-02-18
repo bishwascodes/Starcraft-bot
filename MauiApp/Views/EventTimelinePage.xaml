@@ -4,6 +4,7 @@
              xmlns:vm="clr-namespace:MauiApp.ViewModels"
              xmlns:models="clr-namespace:MauiApp.Models"
              xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+             xmlns:behaviors="clr-namespace:MauiApp.Behaviors"
              x:Class="MauiApp.Views.EventTimelinePage"
              x:DataType="vm:EventTimelineViewModel"
              Title="Event Timeline"
@@ -12,6 +13,7 @@
     <ContentPage.Behaviors>
         <toolkit:EventToCommandBehavior EventName="Appearing" Command="{Binding PageAppearingCommand}" />
         <toolkit:EventToCommandBehavior EventName="Disappearing" Command="{Binding PageDisappearingCommand}" />
+        <behaviors:PageLifecycleBehavior />
     </ContentPage.Behaviors>
 
     <Grid RowDefinitions="Auto,*">

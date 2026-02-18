@@ -12,7 +12,7 @@ public interface ISignalRService
     Task DisconnectAsync();
 }
 
-public class SignalRService : ISignalRService
+public class SignalRService : ISignalRService, IAsyncDisposable
 {
     private HubConnection? _hubConnection;
     private readonly string _hubUrl;
@@ -22,6 +22,7 @@ public class SignalRService : ISignalRService
     private Func<Exception?, Task>? _reconnectingHandler;
     private Func<string?, Task>? _reconnectedHandler;
     private Func<Exception?, Task>? _closedHandler;
+    private Action<GameStateModel>? _gameStateHandler;
 
     public bool IsConnected => _hubConnection?.State == HubConnectionState.Connected;
 
@@ -60,7 +61,8 @@ public class SignalRService : ISignalRService
                 .WithAutomaticReconnect(new[] { TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10) })
                 .Build();
 
-            _hubConnection.On<GameStateModel>("ReceiveGameState", (state) =>
+            // Store handler reference for proper cleanup
+            _gameStateHandler = (state) =>
             {
                 try
                 {
@@ -70,7 +72,9 @@ public class SignalRService : ISignalRService
                 {
                     // Ignore errors in event handlers
                 }
-            });
+            };
+
+            _hubConnection.On<GameStateModel>("ReceiveGameState", _gameStateHandler);
 
             // Store handler references for cleanup
             _reconnectingHandler = (error) =>
@@ -150,6 +154,12 @@ public class SignalRService : ISignalRService
             if (_closedHandler != null)
                 _hubConnection.Closed -= _closedHandler;
 
+            // Remove the handler registration
+            if (_gameStateHandler != null)
+            {
+                _hubConnection.Remove("ReceiveGameState");
+            }
+
             await _hubConnection.StopAsync();
             await _hubConnection.DisposeAsync();
         }
@@ -163,6 +173,7 @@ public class SignalRService : ISignalRService
             _reconnectingHandler = null;
             _reconnectedHandler = null;
             _closedHandler = null;
+            _gameStateHandler = null;
             ConnectionChanged?.Invoke(this, false);
         }
     }
@@ -182,9 +193,23 @@ public class SignalRService : ISignalRService
         }
     }
 
+    public async ValueTask DisposeAsync()
+    {
+        if (_isDisposed)
+            return;
+
+        _isDisposed = true;
+        await DisconnectAsync();
+    }
+
     public void Dispose()
     {
+        // Synchronous dispose for backwards compatibility
+        // This will block, but ensures proper cleanup
+        if (_isDisposed)
+            return;
+
         _isDisposed = true;
-        _ = DisconnectAsync();
+        DisconnectAsync().GetAwaiter().GetResult();
     }
 }
