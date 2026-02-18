@@ -59,6 +59,15 @@ public class MyStarcraftBot : DefaultBWListener
     // Match tracking
     private int? _currentMatchId = null;
 
+    // Event tracking for logging
+    private DateTime _lastSupplyBlockedEvent = DateTime.MinValue;
+    private bool _attackEventLogged = false;
+
+    // Public properties for real-time state
+    public int CurrentFrame => _frameCount;
+    public bool HasExpanded => _hasExpanded;
+    public bool HasSentAttack { get; private set; } = false;
+
     public MyStarcraftBot(string apiBaseUrl = "http://localhost:5000")
     {
         _apiBaseUrl = apiBaseUrl;
@@ -131,6 +140,11 @@ public class MyStarcraftBot : DefaultBWListener
         // Reset supply tracking (Feature 3)
         SupplyBlockedFrames = 0;
         _wasSupplyBlocked = false;
+
+        // Reset event tracking
+        _lastSupplyBlockedEvent = DateTime.MinValue;
+        _attackEventLogged = false;
+        HasSentAttack = false;
 
         Log($"Game started! Playing as {_race}");
         Log($"Starting location: {_self?.GetStartLocation()}");
@@ -909,6 +923,14 @@ public class MyStarcraftBot : DefaultBWListener
             return;
         }
 
+        // Log attack event only once per attack wave
+        if (!_attackEventLogged)
+        {
+            LogAttackEvent(military.Count);
+            _attackEventLogged = true;
+            HasSentAttack = true;
+        }
+
         var enemies = Game.GetAllUnits().Where(u => u.GetPlayer().IsEnemy(_self)).ToList();
         Unit? target = enemies.OrderBy(e => e.GetUnitType().IsWorker() ? 1 : 0).FirstOrDefault(); // Prioritize non-workers
 
@@ -925,7 +947,7 @@ public class MyStarcraftBot : DefaultBWListener
             var enemyStartLocations = Game.GetStartLocations()
                 .Where(loc => loc != _self.GetStartLocation())
                 .ToList();
-            
+
             if (enemyStartLocations.Count > 0)
             {
                 var targetLocation = enemyStartLocations.First();
@@ -1234,6 +1256,7 @@ public class MyStarcraftBot : DefaultBWListener
         _hasExpanded = true;
         BotMode = "Expanding!";
         Log($"Building expansion {expansionType.Value} at {_expansionLocation}");
+        LogExpansionEvent();
     }
     // Researches at least 2 upgrades for military units to increase combat effectiveness
     private void ManageUpgrades()
@@ -1343,6 +1366,7 @@ public class MyStarcraftBot : DefaultBWListener
                     upgradeStructure.Upgrade(armorUpgrade);
                     _upgradesResearched++;
                     Log($"Researching {armorUpgrade} (Upgrade {_upgradesResearched}/2)");
+                    LogUpgradeEvent(armorUpgrade.ToString());
                 }
             }
         }
@@ -1571,6 +1595,7 @@ public class MyStarcraftBot : DefaultBWListener
             Log($"ENEMY DISCOVERED! Scout found enemy base at {EnemyBaseLocation}");
             Log($"Enemy has {visibleEnemyBuildings.Count} visible buildings");
             Log($"Scouting mission complete!");
+            LogScoutEvent();
 
             // Return scout to base
             var baseLocation = _self.GetStartLocation();
@@ -1603,6 +1628,7 @@ public class MyStarcraftBot : DefaultBWListener
             {
                 int seconds = SupplyBlockedFrames / 24; // 24 frames per second
                 Log($"WARNING: Supply blocked for {seconds} seconds!");
+                LogSupplyBlockedEvent(seconds);
 
                 if (seconds >= 15)
                 {
@@ -1693,6 +1719,94 @@ public class MyStarcraftBot : DefaultBWListener
     private class MatchResponse
     {
         public int Id { get; set; }
+    }
+
+    /// <summary>
+    /// Log a game event to the database via HTTP POST
+    /// </summary>
+    private async Task LogGameEventAsync(string eventType, string description)
+    {
+        if (!_currentMatchId.HasValue) return;
+
+        try
+        {
+            var eventData = new
+            {
+                matchId = _currentMatchId.Value,
+                timestamp = DateTime.UtcNow,
+                eventType = eventType,
+                description = description
+            };
+
+            var json = System.Text.Json.JsonSerializer.Serialize(eventData);
+            var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+
+            var response = await _httpClient.PostAsync("/api/events", content);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var error = await response.Content.ReadAsStringAsync();
+                Log($"Failed to log event: {response.StatusCode} - {error}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log($"Error logging event: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Log expansion event
+    /// </summary>
+    private void LogExpansionEvent()
+    {
+        var description = $"Expansion started at {_expansionLocation}";
+        _ = Task.Run(() => LogGameEventAsync("expansion", description));
+        Log($"EVENT: {description}");
+    }
+
+    /// <summary>
+    /// Log upgrade event
+    /// </summary>
+    private void LogUpgradeEvent(string upgradeName)
+    {
+        var description = $"Research completed: {upgradeName}";
+        _ = Task.Run(() => LogGameEventAsync("upgrade", description));
+        Log($"EVENT: {description}");
+    }
+
+    /// <summary>
+    /// Log scout event
+    /// </summary>
+    private void LogScoutEvent()
+    {
+        var description = $"Enemy base discovered at {EnemyBaseLocation}";
+        _ = Task.Run(() => LogGameEventAsync("scout", description));
+        Log($"EVENT: {description}");
+    }
+
+    /// <summary>
+    /// Log attack event
+    /// </summary>
+    private void LogAttackEvent(int unitCount)
+    {
+        var description = $"Attack initiated with {unitCount} units";
+        _ = Task.Run(() => LogGameEventAsync("attack", description));
+        Log($"EVENT: {description}");
+    }
+
+    /// <summary>
+    /// Log supply blocked event (only once per blocked period)
+    /// </summary>
+    private void LogSupplyBlockedEvent(int seconds)
+    {
+        // Only log if it's been at least 10 seconds since last event
+        if ((DateTime.UtcNow - _lastSupplyBlockedEvent).TotalSeconds < 10) return;
+
+        var description = $"Supply blocked for {seconds} seconds";
+        _ = Task.Run(() => LogGameEventAsync("supply_blocked", description));
+        _lastSupplyBlockedEvent = DateTime.UtcNow;
+        Log($"EVENT: {description}");
     }
 
 

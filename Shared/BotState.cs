@@ -24,4 +24,8 @@ public class BotState
 
     // Strategic Mode
     public string CurrentStrategy { get; set; } = "Balanced";
+
+    // Live Game Status
+    public int CurrentFrame { get; set; }
+    public int GameTimeSeconds { get; set; }
 }

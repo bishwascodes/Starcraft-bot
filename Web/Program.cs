@@ -3,6 +3,7 @@ using Microsoft.OpenApi.Models;
 using Shared;
 using Web.Components;
 using Web.Data;
+using Web.Hubs;
 using Web.Repositories;
 using Web.Services;
 
@@ -43,6 +44,7 @@ builder.Services.AddDbContext<StarcraftDbContext>(options =>
 
 // Register Repository Pattern
 builder.Services.AddScoped<IMatchRepository, MatchRepository>();
+builder.Services.AddScoped<IGameEventRepository, GameEventRepository>();
 
 // Register Bot and Services
 // Bot needs API URL to make HTTP calls for match recording
@@ -50,6 +52,12 @@ var apiBaseUrl = builder.Configuration["ApiBaseUrl"] ?? "https://localhost:7777"
 builder.Services.AddSingleton(sp => new MyStarcraftBot(apiBaseUrl));
 builder.Services.AddSingleton<StarCraftService>();
 builder.Services.AddSingleton<UserPreferencesService>();
+
+// Add SignalR
+builder.Services.AddSignalR();
+
+// Add Background Service for real-time broadcasting
+builder.Services.AddHostedService<GameStateBroadcastService>();
 
 var app = builder.Build();
 
@@ -83,6 +91,9 @@ app.UseAntiforgery();
 
 app.MapStaticAssets();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
+
+// Map SignalR Hub
+app.MapHub<GameStateHub>("/hubs/gamestate");
 
 // Map API Controllers
 app.MapControllers();

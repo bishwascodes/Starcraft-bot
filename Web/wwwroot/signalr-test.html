@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StarCraft Bot - Real-Time Game State</title>
+    <script src="https://cdn.jsdelivr.net/npm/@microsoft/signalr@latest/dist/browser/signalr.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background-color: #1a1a2e;
+            color: #eee;
+        }
+        .container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background-color: #16213e;
+            border: 2px solid #0f3460;
+            border-radius: 8px;
+            padding: 20px;
+        }
+        .card h2 {
+            margin-top: 0;
+            color: #00d4ff;
+        }
+        .stat {
+            margin: 10px 0;
+            font-size: 18px;
+        }
+        .stat-label {
+            color: #aaa;
+            font-weight: bold;
+        }
+        .stat-value {
+            color: #fff;
+            font-size: 24px;
+            font-weight: bold;
+        }
+        .status {
+            display: inline-block;
+            padding: 5px 10px;
+            border-radius: 4px;
+            font-weight: bold;
+        }
+        .status.connected {
+            background-color: #28a745;
+        }
+        .status.disconnected {
+            background-color: #dc3545;
+        }
+        button {
+            background-color: #00d4ff;
+            color: #1a1a2e;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        button:hover {
+            background-color: #00b8d4;
+        }
+        #events {
+            max-height: 400px;
+            overflow-y: auto;
+            background-color: #0f3460;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        .event-item {
+            margin: 5px 0;
+            padding: 5px;
+            border-left: 3px solid #00d4ff;
+            padding-left: 10px;
+        }
+    </style>
+</head>
+<body>
+    <h1>StarCraft Bot - Real-Time Monitoring</h1>
+    
+    <div style="margin-bottom: 20px;">
+        <span class="status" id="connectionStatus">Disconnected</span>
+        <button onclick="connect()">Connect</button>
+        <button onclick="disconnect()">Disconnect</button>
+    </div>
+
+    <div class="container">
+        <div class="card">
+            <h2>Economy</h2>
+            <div class="stat">
+                <span class="stat-label">Workers:</span>
+                <span class="stat-value" id="workers">0</span>
+            </div>
+            <div class="stat">
+                <span class="stat-label">Minerals:</span>
+                <span class="stat-value" id="minerals">0</span>
+            </div>
+            <div class="stat">
+                <span class="stat-label">Gas:</span>
+                <span class="stat-value" id="gas">0</span>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Military</h2>
+            <div class="stat">
+                <span class="stat-label">Units:</span>
+                <span class="stat-value" id="military">0</span>
+            </div>
+            <div class="stat">
+                <span class="stat-label">Supply:</span>
+                <span class="stat-value" id="supply">0/0</span>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Strategy</h2>
+            <div class="stat">
+                <span class="stat-label">Mode:</span>
+                <span class="stat-value" id="strategy">-</span>
+            </div>
+            <div class="stat">
+                <span class="stat-label">Frame:</span>
+                <span class="stat-value" id="frame">0</span>
+            </div>
+            <div class="stat">
+                <span class="stat-label">Game Time:</span>
+                <span class="stat-value" id="gameTime">0s</span>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Intel</h2>
+            <div class="stat">
+                <span class="stat-label">Expanded:</span>
+                <span class="stat-value" id="expanded">No</span>
+            </div>
+            <div class="stat">
+                <span class="stat-label">Enemy Scouted:</span>
+                <span class="stat-value" id="scouted">No</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="card" style="margin-top: 20px;">
+        <h2>Event Log</h2>
+        <div id="events"></div>
+    </div>
+
+    <script>
+        let connection = null;
+        const maxEvents = 50;
+
+        async function connect() {
+            try {
+                connection = new signalR.HubConnectionBuilder()
+                    .withUrl("/hubs/gamestate")
+                    .withAutomaticReconnect()
+                    .build();
+
+                connection.on("ReceiveGameState", (state) => {
+                    updateUI(state);
+                });
+
+                await connection.start();
+                console.log("SignalR Connected");
+                document.getElementById("connectionStatus").textContent = "Connected";
+                document.getElementById("connectionStatus").className = "status connected";
+                
+                // Subscribe to game updates
+                await connection.invoke("SubscribeToUpdates");
+                addEvent("Connected to game state updates");
+            } catch (err) {
+                console.error("Error connecting to SignalR:", err);
+                addEvent("Connection failed: " + err.message);
+            }
+        }
+
+        async function disconnect() {
+            if (connection) {
+                await connection.stop();
+                document.getElementById("connectionStatus").textContent = "Disconnected";
+                document.getElementById("connectionStatus").className = "status disconnected";
+                addEvent("Disconnected from game state updates");
+            }
+        }
+
+        function updateUI(state) {
+            document.getElementById("workers").textContent = state.workerCount;
+            document.getElementById("minerals").textContent = state.minerals;
+            document.getElementById("gas").textContent = state.gas;
+            document.getElementById("military").textContent = state.militaryCount;
+            document.getElementById("supply").textContent = `${state.supplyUsed}/${state.supplyTotal}`;
+            document.getElementById("strategy").textContent = state.strategyMode;
+            document.getElementById("frame").textContent = state.frameCount;
+            document.getElementById("gameTime").textContent = state.gameTimeSeconds + "s";
+            document.getElementById("expanded").textContent = state.hasExpanded ? "Yes" : "No";
+            document.getElementById("scouted").textContent = state.enemyScouted ? "Yes" : "No";
+        }
+
+        function addEvent(message) {
+            const eventsDiv = document.getElementById("events");
+            const eventItem = document.createElement("div");
+            eventItem.className = "event-item";
+            eventItem.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            eventsDiv.insertBefore(eventItem, eventsDiv.firstChild);
+            
+            // Keep only the last N events
+            while (eventsDiv.children.length > maxEvents) {
+                eventsDiv.removeChild(eventsDiv.lastChild);
+            }
+        }
+
+        // Auto-connect on page load
+        window.addEventListener("load", connect);
+    </script>
+</body>
+</html>

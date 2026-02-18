@@ -72,7 +72,11 @@ public class BotController : ControllerBase
             SupplyBlockedSeconds = _bot.SupplyBlockedFrames / 24, // 24 frames per second
 
             // Strategic Mode
-            CurrentStrategy = _bot.CurrentStrategy.ToString()
+            CurrentStrategy = _bot.CurrentStrategy.ToString(),
+
+            // Live Game Status
+            CurrentFrame = _bot.CurrentFrame,
+            GameTimeSeconds = _bot.CurrentFrame / 24
         };
 
         return Ok(state);

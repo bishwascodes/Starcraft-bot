@@ -15,11 +15,16 @@ namespace Web.Controllers;
 public class MatchesController : ControllerBase
 {
     private readonly IMatchRepository _matchRepository;
+    private readonly IGameEventRepository _eventRepository;
     private readonly ILogger<MatchesController> _logger;
 
-    public MatchesController(IMatchRepository matchRepository, ILogger<MatchesController> logger)
+    public MatchesController(
+        IMatchRepository matchRepository, 
+        IGameEventRepository eventRepository,
+        ILogger<MatchesController> logger)
     {
         _matchRepository = matchRepository;
+        _eventRepository = eventRepository;
         _logger = logger;
     }
 
@@ -282,6 +287,32 @@ public class MatchesController : ControllerBase
         }
 
         return Ok(MapToDto(match));
+    }
+
+    /// <summary>
+    /// Get timeline of events for a specific match
+    /// </summary>
+    /// <param name="id">The match ID</param>
+    /// <returns>List of game events for the match</returns>
+    /// <response code="200">Returns the list of events</response>
+    [HttpGet("{id}/events")]
+    [ProducesResponseType(typeof(IEnumerable<GameEventDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IEnumerable<GameEventDto>>> GetMatchEvents(int id)
+    {
+        _logger.LogInformation("API: Getting events for match {MatchId}", id);
+
+        var events = await _eventRepository.GetEventsByMatchIdAsync(id);
+
+        var eventDtos = events.Select(e => new GameEventDto
+        {
+            Id = e.Id,
+            MatchId = e.MatchId,
+            Timestamp = e.Timestamp,
+            EventType = e.EventType,
+            Description = e.Description
+        });
+
+        return Ok(eventDtos);
     }
 
     private static MatchDto MapToDto(Match match)
