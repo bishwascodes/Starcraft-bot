@@ -23,6 +23,11 @@ public class StarcraftDbContext : DbContext
     /// </summary>
     public DbSet<GameEvent> GameEvents { get; set; }
 
+    /// <summary>
+    /// Tech upgrades completed during matches
+    /// </summary>
+    public DbSet<TechUpgrade> TechUpgrades { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -54,6 +59,23 @@ public class StarcraftDbContext : DbContext
             // Configure relationship
             entity.HasOne(e => e.Match)
                 .WithMany(m => m.GameEvents)
+                .HasForeignKey(e => e.MatchId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TechUpgrade>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.UpgradeName).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.CompletionTime).IsRequired();
+
+            // Add indexes
+            entity.HasIndex(e => e.MatchId);
+            entity.HasIndex(e => e.CompletionTime);
+
+            // Configure relationship
+            entity.HasOne(e => e.Match)
+                .WithMany()
                 .HasForeignKey(e => e.MatchId)
                 .OnDelete(DeleteBehavior.Cascade);
         });

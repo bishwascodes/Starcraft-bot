@@ -63,6 +63,17 @@ public class MyStarcraftBot : DefaultBWListener
     private DateTime _lastSupplyBlockedEvent = DateTime.MinValue;
     private bool _attackEventLogged = false;
 
+    // Attack Wave System (Feature: Attack Wave System)
+    private int _attackWaveNumber = 0;
+    private int _currentWaveUnits = 0;
+    private bool _waveInProgress = false;
+    private DateTime _lastWaveTime = DateTime.MinValue;
+    private bool _retreating = false;
+    private DateTime _lastRetreatTime = DateTime.MinValue;
+
+    // Tech Progression Tracking (Feature: Tech Progression)
+    private readonly List<string> _completedUpgrades = new();
+
     // Public properties for real-time state
     public int CurrentFrame => _frameCount;
     public bool HasExpanded => _hasExpanded;
@@ -145,6 +156,15 @@ public class MyStarcraftBot : DefaultBWListener
         _lastSupplyBlockedEvent = DateTime.MinValue;
         _attackEventLogged = false;
         HasSentAttack = false;
+
+        // Reset attack wave tracking
+        _attackWaveNumber = 0;
+        _currentWaveUnits = 0;
+        _waveInProgress = false;
+        _lastWaveTime = DateTime.MinValue;
+
+        // Reset tech tracking
+        _completedUpgrades.Clear();
 
         Log($"Game started! Playing as {_race}");
         Log($"Starting location: {_self?.GetStartLocation()}");
@@ -256,6 +276,9 @@ public class MyStarcraftBot : DefaultBWListener
 
         // Check for threats
         CheckForThreats();
+
+        // Check for completed tech upgrades (Feature: Tech Progression)
+        CheckTechUpgrades();
 
         // Execute AI logic with priority
         ManageEconomy();
@@ -399,12 +422,33 @@ public class MyStarcraftBot : DefaultBWListener
             }
         }
 
-        // Improved supply management - Build when within 2 supply of max
+        // Early defense: Build production building as soon as 8 workers
+        if (_productionBuildingsBuilt == 0 && WorkerCount >= 8)
+        {
+            BuildProductionBuilding();
+        }
+
+        // Build defensive structure at 12 workers
+        if (_defensiveBuildingsBuilt == 0 && WorkerCount >= 12 && Minerals >= 150)
+        {
+            BuildDefensiveStructure();
+        }
+
+        // Spend excess minerals/gas on production and expansion (mid/late game)
+        if (Minerals > 400 && Gas > 100 && _productionBuildingsBuilt > 0)
+        {
+            BuildProductionBuilding();
+        }
+        // Delay expansion until at least 15 military units
+        if (Minerals > 800 && WorkerCount >= 16 && !_hasExpanded && MilitaryCount >= 15)
+        {
+            BuildExpansion();
+        }
+
+        // Improved supply management - Build when within 4 supply of max or at 75% capacity
         if (SupplyTotal < 200)
         {
-            // Build supply if within 2 supply OR at 75% capacity
-            bool needsSupply = (SupplyTotal - SupplyUsed <= 2) || (SupplyUsed >= SupplyTotal * 0.75);
-
+            bool needsSupply = (SupplyTotal - SupplyUsed <= 4) || (SupplyUsed >= SupplyTotal * 0.75);
             if (needsSupply)
             {
                 BuildSupply();
@@ -428,17 +472,7 @@ public class MyStarcraftBot : DefaultBWListener
                        u.IsCompleted())
             .ToList();
 
-        // Build first production building after 10 workers
-        if (productionBuildings.Count == 0 && WorkerCount >= 10)
-        {
-            if (_frameCount % 120 == 0)
-            {
-                Log($"Building first production building...");
-            }
-            BuildProductionBuilding();
-            return;
-        }
-
+        // Build first production building after 8 workers (handled in ManageEconomy)
         // Build second production building after 12 military units for faster production
         if (productionBuildings.Count == 1 && MilitaryCount >= 12 && Minerals >= 200)
         {
@@ -452,6 +486,12 @@ public class MyStarcraftBot : DefaultBWListener
             BuildAdvancedProductionBuilding();
         }
 
+        // Build additional production if minerals > 600
+        if (Minerals > 600 && _productionBuildingsBuilt < 3)
+        {
+            BuildProductionBuilding();
+        }
+
         // Strategy-based military targets (Feature 2)
         int militaryTarget = CurrentStrategy switch
         {
@@ -462,20 +502,16 @@ public class MyStarcraftBot : DefaultBWListener
         };
 
         // Train military units continuously based on strategy
-        if (MilitaryCount < militaryTarget)
+        foreach (var building in productionBuildings)
         {
-            foreach (var building in productionBuildings)
+            if (!building.IsTraining())
             {
-                if (!building.IsTraining())
+                var militaryType = GetMilitaryUnitToBuild(building);
+                if (militaryType != null && CanAfford(militaryType.Value))
                 {
-                    var militaryType = GetMilitaryUnitToBuild(building);
-                    if (militaryType != null && CanAfford(militaryType.Value))
-                    {
-                        building.Train(militaryType.Value);
-                        BotMode = "Building Army";
-                        Log($"Training {militaryType.Value} - Military will be {MilitaryCount + 1} (Target: {militaryTarget}, Strategy: {CurrentStrategy})");
-                        break;
-                    }
+                    building.Train(militaryType.Value);
+                    BotMode = "Building Army";
+                    Log($"Training {militaryType.Value} - Military will be {MilitaryCount + 1} (Target: {militaryTarget}, Strategy: {CurrentStrategy})");
                 }
             }
         }
@@ -501,33 +537,49 @@ public class MyStarcraftBot : DefaultBWListener
                        !u.GetUnitType().IsBuilding())
             .ToList();
 
-        // Priority: Defense - AggressiveDefense already called in CheckForThreats
+        // Priority 1: Defense overrides everything
         if (_isUnderAttack)
         {
             return; // AggressiveDefense handles everything
         }
 
-        // Auto-attack when reaching 8 units (early pressure!)
-        if (MilitaryCount >= 8 && MilitaryCount < 15 && _frameCount % 480 == 0)
+        // Priority 2: Check wave completion
+        CheckWaveCompletion();
+
+        // Priority 3: Launch attack wave if threshold reached
+        // If retreating, only allow new attack after army is rebuilt
+        if (_retreating)
         {
-            Log($"Applying early pressure with {MilitaryCount} units!");
-            AttackEnemy();
+            // Wait until army is rebuilt to threshold before allowing new attack
+            if (MilitaryCount >= GetAttackThreshold())
+            {
+                Log($"Army rebuilt after retreat. Ready to attack again.");
+                _retreating = false;
+            }
+            else
+            {
+                // Keep rallying at base
+                var baseLocation = _self.GetStartLocation();
+                var rallyPoint = new Position(baseLocation.X * 32 + 128, baseLocation.Y * 32 + 128);
+                foreach (var unit in military)
+                {
+                    if (unit.IsIdle())
+                        unit.Attack(rallyPoint);
+                }
+                return;
+            }
+        }
+        if (!_waveInProgress && ShouldLaunchAttackWave())
+        {
+            LaunchAttackWave();
+            return;
         }
 
-        // Auto-attack when reaching 15+ units
-        if (MilitaryCount >= 15 && BotMode == "Ready to Attack")
-        {
-            Log($"Launching main attack with {MilitaryCount} units!");
-            AttackEnemy();
-            BotMode = "Attacking";
-        }
-
-        // Keep military near base if idle and not enough units
+        // Priority 4: Rally all military units to base until at least 8 units
         if (MilitaryCount < 8)
         {
             var baseLocation = _self.GetStartLocation();
             var rallyPoint = new Position(baseLocation.X * 32 + 128, baseLocation.Y * 32 + 128);
-
             foreach (var unit in military)
             {
                 if (unit.IsIdle())
@@ -536,6 +588,112 @@ public class MyStarcraftBot : DefaultBWListener
                 }
             }
         }
+        // Otherwise, keep military near base if rebuilding
+        else if (_waveInProgress || MilitaryCount < GetAttackThreshold())
+        {
+            var baseLocation = _self.GetStartLocation();
+            var rallyPoint = new Position(baseLocation.X * 32 + 128, baseLocation.Y * 32 + 128);
+            foreach (var unit in military)
+            {
+                if (unit.IsIdle())
+                {
+                    unit.Move(rallyPoint);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Get attack threshold based on current strategy
+    /// </summary>
+    private int GetAttackThreshold()
+    {
+        return CurrentStrategy switch
+        {
+            BotStrategy.Aggressive => 12,   // Quick waves
+            BotStrategy.Economic => 20,      // Larger waves
+            BotStrategy.Defensive => 25,     // Very large waves
+            _ => 18                          // Balanced
+        };
+    }
+
+    /// <summary>
+    /// Check if we should launch an attack wave
+    /// </summary>
+    private bool ShouldLaunchAttackWave()
+    {
+        if (_waveInProgress || _retreating) return false;
+
+        int threshold = GetAttackThreshold();
+        return MilitaryCount >= threshold;
+    }
+
+    /// <summary>
+    /// Launch a coordinated attack wave
+    /// </summary>
+    private void LaunchAttackWave()
+    {
+        if (Game == null || _self == null) return;
+
+        _attackWaveNumber++;
+        _currentWaveUnits = MilitaryCount;
+        _waveInProgress = true;
+        _lastWaveTime = DateTime.UtcNow;
+
+        Log($"🌊 LAUNCHING ATTACK WAVE #{_attackWaveNumber} with {_currentWaveUnits} units (Strategy: {CurrentStrategy}, Threshold: {GetAttackThreshold()})");
+
+        // Log as GameEvent
+        LogAttackWaveEvent(_attackWaveNumber, _currentWaveUnits);
+
+        // Execute the attack
+        AttackEnemy();
+
+        BotMode = $"Wave {_attackWaveNumber} Attacking";
+    }
+
+    /// <summary>
+    /// Check if current attack wave has completed
+    /// </summary>
+    private void CheckWaveCompletion()
+    {
+        if (!_waveInProgress) return;
+
+        // If more than 70% of army is lost, retreat
+        if (!_retreating && _currentWaveUnits > 0 && MilitaryCount < (_currentWaveUnits * 0.3))
+        {
+            Log($"⚠️ Retreating! Lost more than 70% of army in wave #{_attackWaveNumber}. ({MilitaryCount}/{_currentWaveUnits} left)");
+            RetreatToBase();
+            _retreating = true;
+            _lastRetreatTime = DateTime.UtcNow;
+            _waveInProgress = false;
+            _currentWaveUnits = 0;
+            _attackEventLogged = false;
+            BotMode = "Retreating to Base";
+            return;
+        }
+
+        // Wave completes when military drops below half the wave size or 30 seconds have passed
+        bool waveComplete = MilitaryCount < (_currentWaveUnits / 2) || 
+                            (DateTime.UtcNow - _lastWaveTime).TotalSeconds > 30;
+
+        if (waveComplete)
+        {
+            Log($"✅ Wave #{_attackWaveNumber} completed. Rebuilding army... (Current: {MilitaryCount}, Target: {GetAttackThreshold()})");
+            _waveInProgress = false;
+            _currentWaveUnits = 0;
+            _attackEventLogged = false; // Allow next wave to log
+            BotMode = "Rebuilding Army";
+        }
+    }
+
+    /// <summary>
+    /// Log attack wave event to database
+    /// </summary>
+    private void LogAttackWaveEvent(int waveNumber, int unitCount)
+    {
+        var description = $"Attack Wave #{waveNumber} launched with {unitCount} units (Strategy: {CurrentStrategy})";
+        _ = Task.Run(() => LogGameEventAsync("attack_wave", description));
+        Log($"EVENT: {description}");
     }
 
     private void ExecuteCommand()
@@ -931,19 +1089,29 @@ public class MyStarcraftBot : DefaultBWListener
             HasSentAttack = true;
         }
 
-        var enemies = Game.GetAllUnits().Where(u => u.GetPlayer().IsEnemy(_self)).ToList();
-        Unit? target = enemies.OrderBy(e => e.GetUnitType().IsWorker() ? 1 : 0).FirstOrDefault(); // Prioritize non-workers
+        // Get all visible enemy units/buildings
+        var visibleEnemies = Game.GetAllUnits()
+            .Where(u => u.GetPlayer().IsEnemy(_self) && u.IsVisible())
+            .ToList();
 
-        if (target != null)
+        if (visibleEnemies.Count > 0)
         {
-            Log($"Attacking {target.GetUnitType()} with {military.Count} units!");
+            Log($"Coordinated attack: {military.Count} units engaging {visibleEnemies.Count} visible enemies!");
             foreach (var unit in military)
             {
-                unit.Attack(target);
+                // Find closest visible enemy for each unit
+                var closest = visibleEnemies
+                    .OrderBy(e => unit.GetDistance(e))
+                    .FirstOrDefault();
+                if (closest != null)
+                {
+                    unit.Attack(closest);
+                }
             }
         }
         else
         {
+            // No visible enemies, attack-move to enemy base
             var enemyStartLocations = Game.GetStartLocations()
                 .Where(loc => loc != _self.GetStartLocation())
                 .ToList();
@@ -955,10 +1123,28 @@ public class MyStarcraftBot : DefaultBWListener
                 Log($"Attack-moving {military.Count} units to enemy base: {position}");
                 foreach (var unit in military)
                 {
-                    unit.Attack(position);
+                    unit.Attack(position); // attack-move
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Retreat all military units to base
+    /// </summary>
+    private void RetreatToBase()
+    {
+        if (Game == null || _self == null) return;
+        var baseLocation = _self.GetStartLocation();
+        var basePosition = new Position(baseLocation.X * 32 + 128, baseLocation.Y * 32 + 128);
+        var military = _self.GetUnits()
+            .Where(u => u.GetUnitType().CanAttack() && !u.GetUnitType().IsWorker() && !u.GetUnitType().IsBuilding())
+            .ToList();
+        foreach (var unit in military)
+        {
+            unit.Attack(basePosition); // Use attack-move for retreat
+        }
+        Log($"All military units retreating to base at {basePosition}");
     }
 
     private void DefendBase()
@@ -1209,10 +1395,15 @@ public class MyStarcraftBot : DefaultBWListener
     // Successfully expands to second base
     private void ManageExpansion()
     {
-        if (Game == null || _self == null || _hasExpanded) return;
+        if (Game == null || _self == null) return;
 
-        // Expand after reaching good economy (16 workers, 400 minerals)
-        if (WorkerCount >= 16 && Minerals >= 400)
+        // Delay expansion until at least 15 military units
+        if (!_hasExpanded && WorkerCount >= 16 && Minerals >= 400 && MilitaryCount >= 15)
+        {
+            BuildExpansion();
+        }
+        // Auto-expand if minerals > 800 and at least 20 workers and 15 military units
+        if (!_hasExpanded && WorkerCount >= 20 && Minerals > 800 && MilitaryCount >= 15)
         {
             BuildExpansion();
         }
@@ -1261,10 +1452,16 @@ public class MyStarcraftBot : DefaultBWListener
     // Researches at least 2 upgrades for military units to increase combat effectiveness
     private void ManageUpgrades()
     {
-        if (Game == null || _self == null || _upgradesResearched >= 2) return;
+        if (Game == null || _self == null) return;
 
-        // Research upgrades after having military and good economy
-        if (MilitaryCount >= 10 && Minerals >= 100 && Gas >= 100)
+        // Research upgrades whenever possible and resources allow
+        if (MilitaryCount >= 8 && Minerals >= 100 && Gas >= 100)
+        {
+            ResearchUpgrades();
+        }
+
+        // If minerals > 500 and gas > 200, queue upgrades
+        if (Minerals > 500 && Gas > 200)
         {
             ResearchUpgrades();
         }
@@ -1345,7 +1542,7 @@ public class MyStarcraftBot : DefaultBWListener
                 {
                     upgradeStructure.Upgrade(weaponUpgrade);
                     _upgradesResearched++;
-                    Log($"Researching {weaponUpgrade} (Upgrade {_upgradesResearched}/2)");
+                    Log($"Researching {weaponUpgrade} (Upgrade {_upgradesResearched}/2) - will log when complete");
                 }
             }
             else if (_upgradesResearched == 1)
@@ -1365,8 +1562,7 @@ public class MyStarcraftBot : DefaultBWListener
                 {
                     upgradeStructure.Upgrade(armorUpgrade);
                     _upgradesResearched++;
-                    Log($"Researching {armorUpgrade} (Upgrade {_upgradesResearched}/2)");
-                    LogUpgradeEvent(armorUpgrade.ToString());
+                    Log($"Researching {armorUpgrade} (Upgrade {_upgradesResearched}/2) - will log when complete");
                 }
             }
         }
@@ -1604,6 +1800,57 @@ public class MyStarcraftBot : DefaultBWListener
         }
     }
 
+    /// <summary>
+    /// Check for completed tech upgrades and log them
+    /// </summary>
+    private void CheckTechUpgrades()
+    {
+        if (Game == null || _self == null) return;
+
+        // Check every 2 seconds
+        if (_frameCount % 48 != 0) return;
+
+        // List of upgrades to check based on race
+        var upgradeList = _race switch
+        {
+            Race.Protoss => new[] 
+            { 
+                UpgradeType.Protoss_Ground_Weapons,
+                UpgradeType.Protoss_Ground_Armor,
+                UpgradeType.Protoss_Plasma_Shields
+            },
+            Race.Terran => new[]
+            {
+                UpgradeType.Terran_Infantry_Weapons,
+                UpgradeType.Terran_Infantry_Armor,
+                UpgradeType.Terran_Vehicle_Weapons,
+                UpgradeType.Terran_Vehicle_Plating
+            },
+            Race.Zerg => new[]
+            {
+                UpgradeType.Zerg_Melee_Attacks,
+                UpgradeType.Zerg_Missile_Attacks,
+                UpgradeType.Zerg_Carapace,
+                UpgradeType.Zerg_Flyer_Attacks
+            },
+            _ => Array.Empty<UpgradeType>()
+        };
+
+        foreach (var upgrade in upgradeList)
+        {
+            var upgradeName = upgrade.ToString();
+
+            // Check if upgrade is complete and not already logged
+            if (_self.GetUpgradeLevel(upgrade) > 0 && !_completedUpgrades.Contains(upgradeName))
+            {
+                _completedUpgrades.Add(upgradeName);
+
+                Log($"🔬 TECH COMPLETE: {upgradeName} Level {_self.GetUpgradeLevel(upgrade)} (Total upgrades tracked: {_completedUpgrades.Count})");
+                LogUpgradeEvent(upgradeName);
+            }
+        }
+    }
+
     ///
     /// Check if bot is supply blocked and track duration
     /// 
@@ -1772,7 +2019,44 @@ public class MyStarcraftBot : DefaultBWListener
     {
         var description = $"Research completed: {upgradeName}";
         _ = Task.Run(() => LogGameEventAsync("upgrade", description));
+
+        // Log to TechUpgrades table
+        _ = Task.Run(() => LogTechUpgradeAsync(upgradeName));
+
         Log($"EVENT: {description}");
+    }
+
+    /// <summary>
+    /// Log tech upgrade completion to TechUpgrades table
+    /// </summary>
+    private async Task LogTechUpgradeAsync(string upgradeName)
+    {
+        if (!_currentMatchId.HasValue) return;
+
+        try
+        {
+            var techData = new
+            {
+                matchId = _currentMatchId.Value,
+                upgradeName = upgradeName,
+                completionTime = DateTime.UtcNow
+            };
+
+            var json = System.Text.Json.JsonSerializer.Serialize(techData);
+            var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+
+            var response = await _httpClient.PostAsync("/api/tech", content);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var error = await response.Content.ReadAsStringAsync();
+                Log($"Failed to log tech upgrade: {response.StatusCode} - {error}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log($"Error logging tech upgrade: {ex.Message}");
+        }
     }
 
     /// <summary>

@@ -101,10 +101,47 @@ namespace Web.Migrations
                     b.ToTable("Matches");
                 });
 
+            modelBuilder.Entity("Web.Models.TechUpgrade", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CompletionTime")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("MatchId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("UpgradeName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompletionTime");
+
+                    b.HasIndex("MatchId");
+
+                    b.ToTable("TechUpgrades");
+                });
+
             modelBuilder.Entity("Web.Models.GameEvent", b =>
                 {
                     b.HasOne("Web.Models.Match", "Match")
                         .WithMany("GameEvents")
+                        .HasForeignKey("MatchId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Match");
+                });
+
+            modelBuilder.Entity("Web.Models.TechUpgrade", b =>
+                {
+                    b.HasOne("Web.Models.Match", "Match")
+                        .WithMany()
                         .HasForeignKey("MatchId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
