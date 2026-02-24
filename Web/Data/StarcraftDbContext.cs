@@ -38,6 +38,7 @@ public class StarcraftDbContext : DbContext
             entity.Property(e => e.StartTime).IsRequired();
             entity.Property(e => e.Result).IsRequired().HasMaxLength(50);
             entity.Property(e => e.Race).HasMaxLength(50);
+            entity.Property(e => e.Strategy).HasMaxLength(50);
 
             // Add indexes for common queries
             entity.HasIndex(e => e.StartTime);

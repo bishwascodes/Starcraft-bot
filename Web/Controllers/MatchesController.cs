@@ -29,19 +29,40 @@ public class MatchesController : ControllerBase
     }
 
     /// <summary>
-    /// Get all historical matches
+    /// Get all historical matches with optional filtering
     /// </summary>
-    /// <returns>List of all matches ordered by start time (most recent first)</returns>
+    /// <param name="strategy">Filter by strategy (aggressive/economic/defensive/balanced)</param>
+    /// <param name="result">Filter by result (win/loss/ongoing)</param>
+    /// <param name="from">Start date (ISO 8601)</param>
+    /// <param name="to">End date (ISO 8601)</param>
+    /// <param name="limit">Max results returned (default 20)</param>
+    /// <returns>List of matches</returns>
     /// <response code="200">Returns the list of matches</response>
     [HttpGet]
     [ProducesResponseType(typeof(IEnumerable<MatchDto>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<IEnumerable<MatchDto>>> GetAllMatches()
+    public async Task<ActionResult<IEnumerable<MatchDto>>> GetAllMatches(
+        [FromQuery] string? strategy = null,
+        [FromQuery] string? result = null,
+        [FromQuery] DateTime? from = null,
+        [FromQuery] DateTime? to = null,
+        [FromQuery] int limit = 20)
     {
-        _logger.LogInformation("API: Getting all matches");
-        
+        _logger.LogInformation("API: Getting all matches with filters");
         var matches = await _matchRepository.GetAllMatchesAsync();
-        var matchDtos = matches.Select(MapToDto);
-        
+        var filtered = matches.AsQueryable();
+        if (!string.IsNullOrEmpty(strategy))
+            filtered = filtered.Where(m => m.Strategy != null && m.Strategy.ToLower() == strategy.ToLower());
+        if (!string.IsNullOrEmpty(result))
+            filtered = filtered.Where(m => m.Result.ToLower() == result.ToLower());
+        if (from.HasValue)
+            filtered = filtered.Where(m => m.StartTime >= from.Value);
+        if (to.HasValue)
+            filtered = filtered.Where(m => m.StartTime <= to.Value);
+        var matchDtos = filtered
+            .OrderByDescending(m => m.StartTime)
+            .Take(limit > 0 ? limit : 20)
+            .Select(MapToDto)
+            .ToList();
         return Ok(matchDtos);
     }
 
@@ -155,7 +176,8 @@ public class MatchesController : ControllerBase
         {
             StartTime = DateTime.UtcNow,
             Result = "Ongoing",
-            Race = createDto?.Race
+            Race = createDto?.Race,
+            Strategy = createDto?.Strategy
         };
 
         var createdMatch = await _matchRepository.CreateMatchAsync(match);
@@ -205,7 +227,8 @@ public class MatchesController : ControllerBase
             DidExpand = updateDto.DidExpand,
             UpgradesCompleted = updateDto.UpgradesCompleted,
             Result = updateDto.Result,
-            TotalMilitaryCreated = updateDto.TotalMilitaryCreated
+            TotalMilitaryCreated = updateDto.TotalMilitaryCreated,
+            Strategy = updateDto.Strategy
         };
 
         var updatedMatch = await _matchRepository.UpdateMatchAsync(id, matchToUpdate);

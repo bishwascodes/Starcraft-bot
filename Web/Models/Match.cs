@@ -54,6 +54,11 @@ public class Match
     /// Match result: "Win", "Loss", or "Ongoing"
     /// </summary>
     public string Result { get; set; } = "Ongoing";
+
+    /// <summary>
+    /// Strategy used in this match (Aggressive, Economic, Defensive, Balanced, etc.)
+    /// </summary>
+    public string? Strategy { get; set; }
     
     /// <summary>
     /// Total military units created during the match

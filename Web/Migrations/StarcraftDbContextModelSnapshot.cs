@@ -86,6 +86,10 @@ namespace Web.Migrations
                     b.Property<DateTime>("StartTime")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Strategy")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("TotalMilitaryCreated")
                         .HasColumnType("INTEGER");
 
