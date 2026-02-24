@@ -1,0 +1,228 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:MauiApp.ViewModels"
+             xmlns:models="clr-namespace:MauiApp.Models"
+             xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+             xmlns:behaviors="clr-namespace:MauiApp.Behaviors"
+             x:Class="MauiApp.Views.EventTimelinePage"
+             x:DataType="vm:EventTimelineViewModel"
+             Title="Event Timeline"
+             BackgroundColor="#1a1a2e">
+    
+    <ContentPage.Behaviors>
+        <toolkit:EventToCommandBehavior EventName="Appearing" Command="{Binding PageAppearingCommand}" />
+        <toolkit:EventToCommandBehavior EventName="Disappearing" Command="{Binding PageDisappearingCommand}" />
+        <behaviors:PageLifecycleBehavior />
+    </ContentPage.Behaviors>
+
+    <Grid RowDefinitions="Auto,*">
+
+        <!-- Header -->
+        <Frame Grid.Row="0" BackgroundColor="#16213e" BorderColor="#0f3460" CornerRadius="8" Margin="20,20,20,10" Padding="20">
+            <VerticalStackLayout Spacing="12">
+                <Label Text="Game Event Timeline"
+                       FontSize="28"
+                       FontAttributes="Bold"
+                       TextColor="#00d4ff"
+                       HorizontalOptions="Center"/>
+
+                <Label Text="{Binding AutoRefreshStatus}"
+                       FontSize="14"
+                       TextColor="#4ecdc4"
+                       HorizontalOptions="Center"
+                       FontAttributes="Italic"/>
+
+                <BoxView HeightRequest="1" Color="#0f3460" Margin="0,5"/>
+
+                <Button Text="🔄 Refresh Now"
+                        Command="{Binding LoadEventsCommand}"
+                        BackgroundColor="#00d4ff"
+                        TextColor="#1a1a2e"
+                        FontSize="16"
+                        FontAttributes="Bold"
+                        HeightRequest="45"
+                        CornerRadius="8"
+                        HorizontalOptions="Fill"/>
+            </VerticalStackLayout>
+        </Frame>
+
+        <!-- Event List with Pull-to-Refresh -->
+        <RefreshView Grid.Row="1" 
+                     IsRefreshing="{Binding IsRefreshing}"
+                     Command="{Binding ManualRefreshCommand}"
+                     RefreshColor="#00d4ff">
+            
+            <ScrollView>
+                <VerticalStackLayout Padding="20,0,20,20" Spacing="20">
+
+                    <!-- No Events Message -->
+                    <Label Text="{Binding NoEventsMessage}"
+                           FontSize="20"
+                           TextColor="#aaa"
+                           HorizontalOptions="Center"
+                           Margin="0,40,0,0"
+                           IsVisible="{Binding HasEvents, Converter={StaticResource InvertedBoolConverter}}"/>
+
+                    <!-- Current Match Section -->
+                    <VerticalStackLayout Spacing="15" IsVisible="{Binding HasCurrentMatch}">
+                        
+                        <!-- Current Match Header -->
+                        <Frame BackgroundColor="#0d7377" BorderColor="#14ffec" CornerRadius="8" Padding="15" HasShadow="True">
+                            <HorizontalStackLayout Spacing="10">
+                                <Label Text="🎮" FontSize="24" VerticalOptions="Center"/>
+                                <Label Text="{Binding CurrentMatchInfo}"
+                                       FontSize="18"
+                                       FontAttributes="Bold"
+                                       TextColor="White"
+                                       VerticalOptions="Center"/>
+                                <BoxView WidthRequest="12" HeightRequest="12" CornerRadius="6" 
+                                         Color="#00ff41" 
+                                         VerticalOptions="Center"
+                                         HorizontalOptions="End"/>
+                            </HorizontalStackLayout>
+                        </Frame>
+
+                        <!-- Current Match Events -->
+                        <CollectionView ItemsSource="{Binding CurrentMatchEvents}">
+                            <CollectionView.ItemTemplate>
+                                <DataTemplate x:DataType="models:GameEventModel">
+                                    <Frame BackgroundColor="#16213e" 
+                                           BorderColor="#00d4ff" 
+                                           CornerRadius="12" 
+                                           Padding="18"
+                                           Margin="0,0,0,12"
+                                           HasShadow="True">
+                                        
+                                        <Grid ColumnDefinitions="12,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="15">
+                                            
+                                            <!-- Event Type Indicator Bar -->
+                                            <BoxView Grid.Row="0" Grid.RowSpan="3" Grid.Column="0"
+                                                     WidthRequest="12"
+                                                     CornerRadius="6"
+                                                     Color="{Binding EventColor}"
+                                                     VerticalOptions="Fill"/>
+
+                                            <!-- Event Type Badge -->
+                                            <Frame Grid.Row="0" Grid.Column="1"
+                                                   BackgroundColor="{Binding EventColor}"
+                                                   Padding="10,5"
+                                                   CornerRadius="6"
+                                                   HasShadow="False"
+                                                   HorizontalOptions="Start">
+                                                <Label Text="{Binding EventType}"
+                                                       FontSize="13"
+                                                       FontAttributes="Bold"
+                                                       TextColor="White"
+                                                       TextTransform="Uppercase"/>
+                                            </Frame>
+
+                                            <!-- Event Description -->
+                                            <Label Grid.Row="1" Grid.Column="1"
+                                                   Text="{Binding Description}"
+                                                   FontSize="17"
+                                                   TextColor="White"
+                                                   LineBreakMode="WordWrap"
+                                                   Margin="0,8,0,0"/>
+
+                                            <!-- Timestamp -->
+                                            <HorizontalStackLayout Grid.Row="2" Grid.Column="1" Spacing="8" Margin="0,8,0,0">
+                                                <Label Text="🕐" FontSize="14"/>
+                                                <Label Text="{Binding FormattedTime}"
+                                                       FontSize="14"
+                                                       TextColor="#4ecdc4"
+                                                       FontAttributes="Italic"
+                                                       VerticalOptions="Center"/>
+                                            </HorizontalStackLayout>
+
+                                        </Grid>
+                                    </Frame>
+                                </DataTemplate>
+                            </CollectionView.ItemTemplate>
+                        </CollectionView>
+                    </VerticalStackLayout>
+
+                    <!-- Past Matches Section -->
+                    <VerticalStackLayout Spacing="15" IsVisible="{Binding HasPastEvents}">
+                        
+                        <!-- Past Matches Header -->
+                        <Frame BackgroundColor="#2d4059" BorderColor="#6c757d" CornerRadius="8" Padding="15" HasShadow="True">
+                            <HorizontalStackLayout Spacing="10">
+                                <Label Text="📜" FontSize="24" VerticalOptions="Center"/>
+                                <Label Text="Previous Matches (Last 3)"
+                                       FontSize="18"
+                                       FontAttributes="Bold"
+                                       TextColor="#adb5bd"
+                                       VerticalOptions="Center"/>
+                            </HorizontalStackLayout>
+                        </Frame>
+
+                        <!-- Past Match Events -->
+                        <CollectionView ItemsSource="{Binding PastMatchEvents}">
+                            <CollectionView.ItemTemplate>
+                                <DataTemplate x:DataType="models:GameEventModel">
+                                    <Frame BackgroundColor="#252a34" 
+                                           BorderColor="#495057" 
+                                           CornerRadius="10" 
+                                           Padding="15"
+                                           Margin="0,0,0,10"
+                                           Opacity="0.85">
+                                        
+                                        <Grid ColumnDefinitions="8,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12">
+                                            
+                                            <!-- Event Type Indicator Bar (Thinner for past events) -->
+                                            <BoxView Grid.Row="0" Grid.RowSpan="3" Grid.Column="0"
+                                                     WidthRequest="8"
+                                                     CornerRadius="4"
+                                                     Color="{Binding EventColor}"
+                                                     Opacity="0.7"
+                                                     VerticalOptions="Fill"/>
+
+                                            <!-- Event Type Badge -->
+                                            <Frame Grid.Row="0" Grid.Column="1"
+                                                   BackgroundColor="{Binding EventColor}"
+                                                   Padding="8,4"
+                                                   CornerRadius="5"
+                                                   HasShadow="False"
+                                                   Opacity="0.7"
+                                                   HorizontalOptions="Start">
+                                                <Label Text="{Binding EventType}"
+                                                       FontSize="12"
+                                                       FontAttributes="Bold"
+                                                       TextColor="White"
+                                                       TextTransform="Uppercase"/>
+                                            </Frame>
+
+                                            <!-- Event Description -->
+                                            <Label Grid.Row="1" Grid.Column="1"
+                                                   Text="{Binding Description}"
+                                                   FontSize="15"
+                                                   TextColor="#ced4da"
+                                                   LineBreakMode="WordWrap"
+                                                   Margin="0,6,0,0"/>
+
+                                            <!-- Timestamp -->
+                                            <HorizontalStackLayout Grid.Row="2" Grid.Column="1" Spacing="6" Margin="0,6,0,0">
+                                                <Label Text="🕐" FontSize="13" Opacity="0.7"/>
+                                                <Label Text="{Binding FormattedTime}"
+                                                       FontSize="13"
+                                                       TextColor="#6c757d"
+                                                       FontAttributes="Italic"
+                                                       VerticalOptions="Center"/>
+                                            </HorizontalStackLayout>
+
+                                        </Grid>
+                                    </Frame>
+                                </DataTemplate>
+                            </CollectionView.ItemTemplate>
+                        </CollectionView>
+                    </VerticalStackLayout>
+
+                </VerticalStackLayout>
+            </ScrollView>
+
+        </RefreshView>
+
+    </Grid>
+
+</ContentPage>

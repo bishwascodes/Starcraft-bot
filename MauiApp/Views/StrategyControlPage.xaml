@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:MauiApp.ViewModels"
+             x:Class="MauiApp.Views.StrategyControlPage"
+             x:DataType="vm:StrategyControlViewModel"
+             Title="Strategy Control"
+             BackgroundColor="#1a1a2e">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="20" Spacing="30">
+
+            <!-- Header -->
+            <Label Text="Bot Strategy Control" 
+                   FontSize="32" 
+                   FontAttributes="Bold" 
+                   TextColor="#00d4ff"
+                   HorizontalOptions="Center"/>
+
+            <!-- Strategy Selection Card -->
+            <Frame BackgroundColor="#16213e" BorderColor="#0f3460" CornerRadius="8" Padding="30">
+                <VerticalStackLayout Spacing="20">
+                    
+                    <Label Text="Select Strategy" 
+                           FontSize="24" 
+                           FontAttributes="Bold" 
+                           TextColor="White"/>
+
+                    <Picker ItemsSource="{Binding Strategies}"
+                            SelectedItem="{Binding SelectedStrategy}"
+                            FontSize="20"
+                            TextColor="White"
+                            BackgroundColor="#0f3460"
+                            HeightRequest="50"/>
+
+                    <Button Text="Apply Strategy"
+                            Command="{Binding ApplyStrategyCommand}"
+                            BackgroundColor="#00d4ff"
+                            TextColor="#1a1a2e"
+                            FontSize="20"
+                            FontAttributes="Bold"
+                            HeightRequest="60"
+                            CornerRadius="8"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
+
+                    <!-- Status Message -->
+                    <Label Text="{Binding StatusMessage}"
+                           FontSize="18"
+                           FontAttributes="Bold"
+                           TextColor="{Binding StatusColor}"
+                           HorizontalOptions="Center"
+                           IsVisible="{Binding StatusMessage, Converter={StaticResource IsStringNotNullOrEmptyConverter}}"/>
+
+                    <ActivityIndicator IsRunning="{Binding IsBusy}"
+                                       IsVisible="{Binding IsBusy}"
+                                       Color="#00d4ff"
+                                       HeightRequest="40"/>
+
+                </VerticalStackLayout>
+            </Frame>
+
+            <!-- Strategy Descriptions -->
+            <Frame BackgroundColor="#16213e" BorderColor="#0f3460" CornerRadius="8" Padding="20">
+                <VerticalStackLayout Spacing="15">
+                    <Label Text="Strategy Info" 
+                           FontSize="20" 
+                           FontAttributes="Bold" 
+                           TextColor="#00d4ff"/>
+
+                    <VerticalStackLayout Spacing="10">
+                        <Label TextColor="White" FontSize="16">
+                            <Label.FormattedText>
+                                <FormattedString>
+                                    <Span Text="Aggressive: " FontAttributes="Bold" TextColor="#00d4ff"/>
+                                    <Span Text="70% military, 30% workers"/>
+                                </FormattedString>
+                            </Label.FormattedText>
+                        </Label>
+
+                        <Label TextColor="White" FontSize="16">
+                            <Label.FormattedText>
+                                <FormattedString>
+                                    <Span Text="Economic: " FontAttributes="Bold" TextColor="#00d4ff"/>
+                                    <Span Text="70% workers, 30% military"/>
+                                </FormattedString>
+                            </Label.FormattedText>
+                        </Label>
+
+                        <Label TextColor="White" FontSize="16">
+                            <Label.FormattedText>
+                                <FormattedString>
+                                    <Span Text="Defensive: " FontAttributes="Bold" TextColor="#00d4ff"/>
+                                    <Span Text="Focus on defense and map control"/>
+                                </FormattedString>
+                            </Label.FormattedText>
+                        </Label>
+
+                        <Label TextColor="White" FontSize="16">
+                            <Label.FormattedText>
+                                <FormattedString>
+                                    <Span Text="Balanced: " FontAttributes="Bold" TextColor="#00d4ff"/>
+                                    <Span Text="50% military, 50% workers"/>
+                                </FormattedString>
+                            </Label.FormattedText>
+                        </Label>
+                    </VerticalStackLayout>
+
+                </VerticalStackLayout>
+            </Frame>
+
+        </VerticalStackLayout>
+    </ScrollView>
+
+</ContentPage>

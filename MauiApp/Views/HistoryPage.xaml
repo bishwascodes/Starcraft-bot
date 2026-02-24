@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:MauiApp.ViewModels"
+             xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+             xmlns:models="clr-namespace:MauiApp.Models"
+             x:Class="MauiApp.Views.HistoryPage"
+             x:DataType="vm:HistoryViewModel"
+             Title="Match History">
+
+    <ContentPage.Behaviors>
+        <toolkit:EventToCommandBehavior EventName="Appearing"
+                                        Command="{Binding PageAppearingCommand}" />
+    </ContentPage.Behaviors>
+
+    <Grid RowDefinitions="Auto,*,Auto">
+
+        <!-- Status Header -->
+        <Frame Grid.Row="0" 
+               Padding="12" 
+               Margin="10,10,10,5" 
+               CornerRadius="8"
+               BackgroundColor="{AppThemeBinding Light=#E3F2FD, Dark=#1976D2}">
+            <Grid ColumnDefinitions="*,Auto">
+                <Label Grid.Column="0" 
+                       Text="{Binding StatusMessage}" 
+                       FontSize="13" 
+                       VerticalOptions="Center"/>
+                <Label Grid.Column="1" 
+                       Text="{Binding IsOnline, Converter={StaticResource BoolToOnlineConverter}}"
+                       FontSize="20"
+                       VerticalOptions="Center"/>
+            </Grid>
+        </Frame>
+
+        <!-- Match List -->
+        <RefreshView Grid.Row="1" 
+                     IsRefreshing="{Binding IsRefreshing}"
+                     Command="{Binding RefreshCommand}">
+
+            <CollectionView ItemsSource="{Binding Matches}"
+                           SelectionMode="None"
+                           x:Name="MatchList">
+
+                <CollectionView.EmptyView>
+                    <VerticalStackLayout Padding="40" Spacing="15" VerticalOptions="Center">
+                        <Label Text="No matches yet" 
+                               FontSize="20" 
+                               FontAttributes="Bold" 
+                               HorizontalOptions="Center"/>
+                        <Label Text="Pull down to refresh" 
+                               FontSize="14" 
+                               Opacity="0.7" 
+                               HorizontalOptions="Center"/>
+                    </VerticalStackLayout>
+                </CollectionView.EmptyView>
+
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="models:MatchModel">
+                        <Frame Margin="10,5" 
+                               Padding="12" 
+                               CornerRadius="8"
+                               BackgroundColor="{AppThemeBinding Light=White, Dark=#2C2C2C}">
+                            <Frame.GestureRecognizers>
+                                <TapGestureRecognizer 
+                                    Command="{Binding Source={x:Reference MatchList}, Path=BindingContext.MatchTappedCommand}"
+                                    CommandParameter="{Binding .}"/>
+                            </Frame.GestureRecognizers>
+
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+
+                                <!-- Result Badge -->
+                                <Border Grid.Column="0"
+                                        BackgroundColor="{Binding Result, Converter={StaticResource ResultToColorConverter}}"
+                                        StrokeThickness="0"
+                                        Padding="8"
+                                        WidthRequest="50"
+                                        HeightRequest="50"
+                                        StrokeShape="RoundRectangle 25"
+                                        VerticalOptions="Center">
+                                    <Label Text="{Binding Result, StringFormat='{0:U1}'}" 
+                                           FontSize="20" 
+                                           FontAttributes="Bold"
+                                           TextColor="White"
+                                           HorizontalOptions="Center"
+                                           VerticalOptions="Center"/>
+                                </Border>
+
+                                <!-- Match Info -->
+                                <VerticalStackLayout Grid.Column="1" Spacing="4">
+                                    <Label Text="{Binding Race}" 
+                                           FontSize="18" 
+                                           FontAttributes="Bold"/>
+                                    <Label Text="{Binding StartTime, StringFormat='{0:MMM dd, HH:mm}'}" 
+                                           FontSize="13" 
+                                           Opacity="0.7"/>
+                                    <HorizontalStackLayout Spacing="15">
+                                        <Label Text="{Binding FinalWorkerCount, StringFormat='Workers: {0}'}" 
+                                               FontSize="12"/>
+                                        <Label Text="{Binding FinalMilitaryCount, StringFormat='Military: {0}'}" 
+                                               FontSize="12"/>
+                                        <Label Text="Expanded" 
+                                               FontSize="12"
+                                               FontAttributes="Bold"
+                                               IsVisible="{Binding DidExpand}"/>
+                                    </HorizontalStackLayout>
+                                </VerticalStackLayout>
+
+                                <!-- Duration -->
+                                <VerticalStackLayout Grid.Column="2" 
+                                                    Spacing="2"
+                                                    VerticalOptions="Center">
+                                    <Label Text="{Binding DurationSeconds, StringFormat='{0}s'}" 
+                                           FontSize="16" 
+                                           FontAttributes="Bold"
+                                           HorizontalOptions="End"/>
+                                </VerticalStackLayout>
+                            </Grid>
+                        </Frame>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </RefreshView>
+
+        <!-- Footer Info -->
+        <Label Grid.Row="2"
+               Text="{Binding Matches.Count, StringFormat='Showing {0} recent matches'}"
+               FontSize="11"
+               Opacity="0.6"
+               HorizontalOptions="Center"
+               Margin="0,5,0,10"/>
+    </Grid>
+</ContentPage>

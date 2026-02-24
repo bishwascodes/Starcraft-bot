@@ -1,0 +1,398 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:behaviors="clr-namespace:MauiApp.Behaviors"
+             xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+             xmlns:vm="clr-namespace:MauiApp.ViewModels"
+             x:Class="MauiApp.Views.BotDashboardPage"
+             x:DataType="vm:BotDashboardViewModel"
+             Title="StarCraft Bot Control"
+             BackgroundColor="#1E1E1E">
+
+    <ContentPage.Behaviors>
+        <toolkit:EventToCommandBehavior EventName="Appearing"
+                                        Command="{Binding PageAppearingCommand}" />
+        <toolkit:EventToCommandBehavior EventName="Disappearing"
+                                        Command="{Binding PageDisappearingCommand}" />
+    </ContentPage.Behaviors>
+
+    <ScrollView>
+        <VerticalStackLayout Padding="20" Spacing="15">
+
+            <!-- Header -->
+            <Frame BackgroundColor="#2D2D30" 
+                   BorderColor="#3F3F46" 
+                   CornerRadius="8" 
+                   Padding="20"
+                   HasShadow="False">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="StarCraft Bot Control" 
+                           FontSize="24" 
+                           FontAttributes="Bold" 
+                           TextColor="#FFFFFF"
+                           HorizontalOptions="Center"/>
+                    <Grid ColumnDefinitions="100,*,100,*" 
+                          RowSpacing="8" 
+                          ColumnSpacing="10"
+                          Margin="0,10,0,0">
+                        <Label Text="Status:" 
+                               Grid.Column="0" 
+                               FontAttributes="Bold"
+                               TextColor="#E0E0E0"
+                               VerticalOptions="Center"/>
+                        <Label Text="{Binding GameStatusText}" 
+                               Grid.Column="1"
+                               TextColor="#4EC9B0"
+                               FontAttributes="Bold"
+                               VerticalOptions="Center"/>
+                        <Label Text="Mode:" 
+                               Grid.Column="2" 
+                               FontAttributes="Bold"
+                               TextColor="#E0E0E0"
+                               VerticalOptions="Center"/>
+                        <Label Text="{Binding BotMode}" 
+                               Grid.Column="3"
+                               TextColor="#DCDCAA"
+                               FontAttributes="Bold"
+                               VerticalOptions="Center"/>
+                    </Grid>
+                </VerticalStackLayout>
+            </Frame>
+
+            <!-- Stats Grid -->
+            <Frame BackgroundColor="#2D2D30" 
+                   BorderColor="#3F3F46" 
+                   CornerRadius="8" 
+                   Padding="20"
+                   HasShadow="False">
+                <Grid ColumnDefinitions="*,*,*" 
+                      RowDefinitions="Auto,Auto,Auto,Auto" 
+                      RowSpacing="15" 
+                      ColumnSpacing="15">
+
+                    <!-- Headers -->
+                    <Label Text="Resource" 
+                           Grid.Row="0" Grid.Column="0"
+                           FontSize="14" 
+                           FontAttributes="Bold"
+                           TextColor="#ADADAD"/>
+                    <Label Text="Value" 
+                           Grid.Row="0" Grid.Column="1"
+                           FontSize="14" 
+                           FontAttributes="Bold"
+                           TextColor="#ADADAD"/>
+                    <Label Text="Units" 
+                           Grid.Row="0" Grid.Column="2"
+                           FontSize="14" 
+                           FontAttributes="Bold"
+                           TextColor="#ADADAD"/>
+
+                    <!-- Row 1 -->
+                    <Label Text="Minerals:" 
+                           Grid.Row="1" Grid.Column="0"
+                           TextColor="#E0E0E0"
+                           VerticalOptions="Center"/>
+                    <Label Text="{Binding Minerals}" 
+                           Grid.Row="1" Grid.Column="1"
+                           TextColor="#4EC9B0"
+                           FontSize="18"
+                           FontAttributes="Bold"
+                           VerticalOptions="Center"/>
+                    <Label Text="Workers:" 
+                           Grid.Row="1" Grid.Column="2"
+                           TextColor="#E0E0E0"
+                           VerticalOptions="Center"/>
+
+                    <!-- Row 2 -->
+                    <Label Text="Gas:" 
+                           Grid.Row="2" Grid.Column="0"
+                           TextColor="#E0E0E0"
+                           VerticalOptions="Center"/>
+                    <Label Text="{Binding Gas}" 
+                           Grid.Row="2" Grid.Column="1"
+                           TextColor="#4EC9B0"
+                           FontSize="18"
+                           FontAttributes="Bold"
+                           VerticalOptions="Center"/>
+                    <Label Text="{Binding WorkerCount}" 
+                           Grid.Row="2" Grid.Column="2"
+                           TextColor="#DCDCAA"
+                           FontSize="18"
+                           FontAttributes="Bold"
+                           VerticalOptions="Center"/>
+
+                    <!-- Row 3 -->
+                    <Label Text="Supply:" 
+                           Grid.Row="3" Grid.Column="0"
+                           TextColor="#E0E0E0"
+                           VerticalOptions="Center"/>
+                    <Label Text="{Binding SupplyText}" 
+                           Grid.Row="3" Grid.Column="1"
+                           TextColor="#C586C0"
+                           FontSize="18"
+                           FontAttributes="Bold"
+                           VerticalOptions="Center"/>
+                    <Label Text="Military:" 
+                           Grid.Row="3" Grid.Column="2"
+                           TextColor="#E0E0E0"
+                           VerticalOptions="Center"/>
+
+                    <!-- Military count in separate row for alignment -->
+                    <Label Text="{Binding MilitaryCount}" 
+                           Grid.Row="1" Grid.Column="2"
+                           TextColor="#CE9178"
+                           FontSize="18"
+                           FontAttributes="Bold"
+                           VerticalOptions="Center"
+                           HorizontalOptions="End"
+                           Margin="0,0,10,0"/>
+                </Grid>
+            </Frame>
+
+            <!-- Combat Commands -->
+            <Label Text="Combat Commands" 
+                   FontSize="16" 
+                   FontAttributes="Bold"
+                   TextColor="#FFFFFF"
+                   Margin="0,5,0,0"/>
+            <Grid ColumnDefinitions="*,*" 
+                  RowDefinitions="Auto,Auto" 
+                  ColumnSpacing="10" 
+                  RowSpacing="10">
+                <Button Text="Attack" 
+                        Grid.Row="0" Grid.Column="0"
+                        Command="{Binding AttackCommand}"
+                        BackgroundColor="#D16969"
+                        TextColor="White"
+                        FontSize="14"
+                        FontAttributes="Bold"
+                        CornerRadius="6"
+                        HeightRequest="44">
+                    <Button.Behaviors>
+                        <behaviors:ButtonPressedBehavior />
+                    </Button.Behaviors>
+                </Button>
+                <Button Text="Defend" 
+                        Grid.Row="0" Grid.Column="1"
+                        Command="{Binding DefendCommand}"
+                        BackgroundColor="#4A9EFF"
+                        TextColor="White"
+                        FontSize="14"
+                        FontAttributes="Bold"
+                        CornerRadius="6"
+                        HeightRequest="44">
+                    <Button.Behaviors>
+                        <behaviors:ButtonPressedBehavior />
+                    </Button.Behaviors>
+                </Button>
+                <Button Text="Emergency Defense" 
+                        Grid.Row="1" Grid.ColumnSpan="2"
+                        Command="{Binding EmergencyDefenseCommand}"
+                        BackgroundColor="#F14C4C"
+                        TextColor="White"
+                        FontSize="14"
+                        FontAttributes="Bold"
+                        CornerRadius="6"
+                        HeightRequest="44">
+                    <Button.Behaviors>
+                        <behaviors:ButtonPressedBehavior />
+                    </Button.Behaviors>
+                </Button>
+            </Grid>
+
+            <Button Text="All In" 
+                    Command="{Binding AllInCommand}"
+                    BackgroundColor="#B94C4C"
+                    TextColor="White"
+                    FontSize="14"
+                    FontAttributes="Bold"
+                    CornerRadius="6"
+                    HeightRequest="44"
+                    Margin="0,10,0,0">
+                <Button.Behaviors>
+                    <behaviors:ButtonPressedBehavior />
+                </Button.Behaviors>
+            </Button>
+
+            <!-- Economy Commands -->
+            <Label Text="Economy Commands" 
+                   FontSize="16" 
+                   FontAttributes="Bold"
+                   TextColor="#FFFFFF"
+                   Margin="0,5,0,0"/>
+            <Grid ColumnDefinitions="*,*" 
+                  RowDefinitions="Auto,Auto" 
+                  ColumnSpacing="10" 
+                  RowSpacing="10">
+                <Button Text="Build Workers" 
+                        Grid.Row="0" Grid.Column="0"
+                        Command="{Binding BuildWorkersCommand}"
+                        BackgroundColor="#608B4E"
+                        TextColor="White"
+                        FontSize="14"
+                        FontAttributes="Bold"
+                        CornerRadius="6"
+                        HeightRequest="44">
+                    <Button.Behaviors>
+                        <behaviors:ButtonPressedBehavior />
+                    </Button.Behaviors>
+                </Button>
+                <Button Text="Build Military" 
+                        Grid.Row="0" Grid.Column="1"
+                        Command="{Binding BuildMilitaryCommand}"
+                        BackgroundColor="#CE9178"
+                        TextColor="White"
+                        FontSize="14"
+                        FontAttributes="Bold"
+                        CornerRadius="6"
+                        HeightRequest="44">
+                    <Button.Behaviors>
+                        <behaviors:ButtonPressedBehavior />
+                    </Button.Behaviors>
+                </Button>
+                <Button Text="Build Supply" 
+                        Grid.Row="1" Grid.Column="0"
+                        Command="{Binding BuildSupplyCommand}"
+                        BackgroundColor="#C586C0"
+                        TextColor="White"
+                        FontSize="14"
+                        FontAttributes="Bold"
+                        CornerRadius="6"
+                        HeightRequest="44">
+                    <Button.Behaviors>
+                        <behaviors:ButtonPressedBehavior />
+                    </Button.Behaviors>
+                </Button>
+                <Button Text="Build Production" 
+                        Grid.Row="1" Grid.Column="1"
+                        Command="{Binding BuildProductionCommand}"
+                        BackgroundColor="#9CDCFE"
+                        TextColor="#1E1E1E"
+                        FontSize="14"
+                        FontAttributes="Bold"
+                        CornerRadius="6"
+                        HeightRequest="44">
+                    <Button.Behaviors>
+                        <behaviors:ButtonPressedBehavior />
+                    </Button.Behaviors>
+                </Button>
+            </Grid>
+
+            <!-- Strategy Commands -->
+            <Label Text="Strategy Commands" 
+                   FontSize="16" 
+                   FontAttributes="Bold"
+                   TextColor="#FFFFFF"
+                   Margin="0,5,0,0"/>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                <Button Text="Expand" 
+                        Grid.Column="0"
+                        Command="{Binding ExpandCommand}"
+                        BackgroundColor="#4EC9B0"
+                        TextColor="White"
+                        FontSize="14"
+                        FontAttributes="Bold"
+                        CornerRadius="6"
+                        HeightRequest="44">
+                    <Button.Behaviors>
+                        <behaviors:ButtonPressedBehavior />
+                    </Button.Behaviors>
+                </Button>
+                <Button Text="Scout" 
+                        Grid.Column="1"
+                        Command="{Binding ScoutCommand}"
+                        BackgroundColor="#569CD6"
+                        TextColor="White"
+                        FontSize="14"
+                        FontAttributes="Bold"
+                        CornerRadius="6"
+                        HeightRequest="44">
+                    <Button.Behaviors>
+                        <behaviors:ButtonPressedBehavior />
+                    </Button.Behaviors>
+                </Button>
+            </Grid>
+
+            <!-- Game Speed -->
+            <Label Text="Game Speed" 
+                   FontSize="16" 
+                   FontAttributes="Bold"
+                   TextColor="#FFFFFF"
+                   Margin="0,5,0,0"/>
+            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                <Button Text="Fastest" 
+                        Grid.Column="0"
+                        Command="{Binding SpeedFastestCommand}"
+                        BackgroundColor="#6A9955"
+                        TextColor="White"
+                        FontSize="13"
+                        FontAttributes="Bold"
+                        CornerRadius="6"
+                        HeightRequest="44">
+                    <Button.Behaviors>
+                        <behaviors:ButtonPressedBehavior />
+                    </Button.Behaviors>
+                </Button>
+                <Button Text="Fast" 
+                        Grid.Column="1"
+                        Command="{Binding SpeedFastCommand}"
+                        BackgroundColor="#608B4E"
+                        TextColor="White"
+                        FontSize="13"
+                        FontAttributes="Bold"
+                        CornerRadius="6"
+                        HeightRequest="44">
+                    <Button.Behaviors>
+                        <behaviors:ButtonPressedBehavior />
+                    </Button.Behaviors>
+                </Button>
+                <Button Text="Normal" 
+                        Grid.Column="2"
+                        Command="{Binding SpeedNormalCommand}"
+                        BackgroundColor="#858585"
+                        TextColor="White"
+                        FontSize="13"
+                        FontAttributes="Bold"
+                        CornerRadius="6"
+                        HeightRequest="44">
+                    <Button.Behaviors>
+                        <behaviors:ButtonPressedBehavior />
+                    </Button.Behaviors>
+                </Button>
+            </Grid>
+
+            <!-- Refresh Control -->
+            <Frame BackgroundColor="#2D2D30" 
+                   BorderColor="#3F3F46" 
+                   CornerRadius="8" 
+                   Padding="15"
+                   HasShadow="False"
+                   Margin="0,10,0,0">
+                <VerticalStackLayout Spacing="10">
+                    <Button Text="Refresh Now" 
+                            Command="{Binding RefreshCommand}"
+                            BackgroundColor="#007ACC"
+                            TextColor="White"
+                            FontSize="14"
+                            FontAttributes="Bold"
+                            CornerRadius="6"
+                            HeightRequest="44">
+                        <Button.Behaviors>
+                            <behaviors:ButtonPressedBehavior />
+                        </Button.Behaviors>
+                    </Button>
+                    <ActivityIndicator IsRunning="{Binding IsRefreshing}" 
+                                       Color="#4EC9B0"
+                                       HeightRequest="24"/>
+                    <Label Text="{Binding StatusMessage}" 
+                           FontSize="12" 
+                           HorizontalOptions="Center"
+                           TextColor="#ADADAD"
+                           HorizontalTextAlignment="Center"/>
+                </VerticalStackLayout>
+            </Frame>
+
+        </VerticalStackLayout>
+    </ScrollView>
+
+</ContentPage>

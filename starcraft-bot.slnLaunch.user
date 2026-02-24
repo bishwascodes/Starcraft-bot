@@ -1,0 +1,16 @@
+[
+  {
+    "Name": "New Profile",
+    "Projects": [
+      {
+        "Path": "Web\\Web.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "MauiApp\\MauiApp.csproj",
+        "Action": "Start",
+        "DebugTarget": "Windows Machine"
+      }
+    ]
+  }
+]
