@@ -13,8 +13,10 @@ public partial class DashboardViewModel : ObservableObject, IDisposable
 {
     private readonly IBotApiService _botApiService;
     private readonly ISimpleMatchRepository _matchRepository;
+    private readonly MauiApp.Services.StrategyService _strategyService;
     private System.Timers.Timer? _refreshTimer;
     private bool _isDisposed;
+    private bool _defaultStrategyApplied = false;
 
     [ObservableProperty]
     private BotStateModel _botState = new();
@@ -28,14 +30,21 @@ public partial class DashboardViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string _connectionStatus = "Disconnected";
 
-    public DashboardViewModel(IBotApiService botApiService, ISimpleMatchRepository matchRepository)
+    public DashboardViewModel(IBotApiService botApiService, ISimpleMatchRepository matchRepository, MauiApp.Services.StrategyService strategyService)
     {
         _botApiService = botApiService;
         _matchRepository = matchRepository;
+        _strategyService = strategyService;
 
         // Don't start timer in constructor - start when page appears
         _refreshTimer = new System.Timers.Timer(2000);
         _refreshTimer.Elapsed += OnTimerElapsed;
+
+        // subscribe to strategy changes to update displayed mode
+        if (_strategyService != null)
+        {
+            _strategyService.StrategyChanged += (s) => MainThread.BeginInvokeOnMainThread(() => BotState.BotMode = s);
+        }
     }
 
     [RelayCommand]
@@ -152,6 +161,30 @@ public partial class DashboardViewModel : ObservableObject, IDisposable
                     BotState = state;
                     ConnectionStatus = state.InGame ? "In Game" : (state.IsRunning ? "Connected" : "Disconnected");
                 });
+
+                // If bot is running and we haven't applied the default strategy yet, apply it now
+                if (state.IsRunning && !_defaultStrategyApplied)
+                {
+                    try
+                    {
+                        var defaultStrategy = _strategyService?.CurrentStrategy
+                            ?? Microsoft.Maui.Storage.Preferences.Get("DefaultStrategy", "Balanced");
+                        if (!string.IsNullOrWhiteSpace(defaultStrategy))
+                        {
+                            var ok = await _botApiService.SetStrategyAsync(defaultStrategy);
+                            if (ok)
+                            {
+                                _defaultStrategyApplied = true;
+                                System.Diagnostics.Debug.WriteLine($"[DashboardVM] Auto-applied default strategy: {defaultStrategy}");
+                            }
+                        }
+                    }
+                    catch { /* swallow errors - non-critical */ }
+                }
+
+                // If bot is not running, clear flag so it will be applied next connect
+                if (!state.IsRunning)
+                    _defaultStrategyApplied = false;
             }
         }
         catch

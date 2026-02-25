@@ -119,48 +119,7 @@
                 </HorizontalStackLayout>
             </Frame>
 
-            <!-- Strategy Control -->
-            <Label Text="Strategy Control" FontSize="20" FontAttributes="Bold" Margin="0,20,0,5"/>
-
-            <Frame BackgroundColor="{AppThemeBinding Light=#F5F5F5, Dark=#424242}"
-                   CornerRadius="10" Padding="20">
-                <VerticalStackLayout Spacing="15">
-
-                    <Label Text="Select Strategy" 
-                           FontSize="18" 
-                           FontAttributes="Bold"/>
-
-                    <Picker ItemsSource="{Binding Strategies}"
-                            SelectedItem="{Binding SelectedStrategy}"
-                            FontSize="18"
-                            BackgroundColor="{AppThemeBinding Light=White, Dark=#2C2C2C}"
-                            HeightRequest="50"/>
-
-                    <Button Text="Apply Strategy"
-                            Command="{Binding ApplyStrategyCommand}"
-                            BackgroundColor="#4CAF50"
-                            TextColor="White"
-                            FontSize="18"
-                            FontAttributes="Bold"
-                            HeightRequest="50"
-                            CornerRadius="10"
-                            IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}"/>
-
-                    <!-- Status Message -->
-                    <Label Text="{Binding StatusMessage}"
-                           FontSize="16"
-                           FontAttributes="Bold"
-                           TextColor="{Binding StatusColor}"
-                           HorizontalOptions="Center"
-                           IsVisible="{Binding StatusMessage, Converter={StaticResource IsStringNotNullOrEmptyConverter}}"/>
-
-                    <ActivityIndicator IsRunning="{Binding IsBusy}"
-                                       IsVisible="{Binding IsBusy}"
-                                       Color="#4CAF50"
-                                       HeightRequest="40"/>
-
-                </VerticalStackLayout>
-            </Frame>
+            <!-- Strategy control moved to Settings page -->
 
         </VerticalStackLayout>
     </ScrollView>

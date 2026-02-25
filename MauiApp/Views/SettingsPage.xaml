@@ -17,7 +17,8 @@
             </VerticalStackLayout>
         </Frame>
 
-        <Button Text="Save Preferences" Command="{Binding SaveCommand}"/>
-        <Label Text="{Binding StatusMessage}" FontSize="14" TextColor="Green"/>
+        <Button Text="Save &amp; Apply" Command="{Binding SaveCommand}"/>
+        <Label Text="{Binding StatusMessage}" FontSize="14" TextColor="#4CAF50"
+               IsVisible="{Binding StatusMessage, Converter={StaticResource IsStringNotNullOrEmptyConverter}}"/>
     </VerticalStackLayout>
 </ContentPage>

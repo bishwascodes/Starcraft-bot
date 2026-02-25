@@ -53,6 +53,7 @@ namespace MauiApp
             // Register Data Services (Preferences-based - faster than SQLite)
             builder.Services.AddSingleton<IMatchCacheService, MatchCacheService>();
             builder.Services.AddSingleton<ISimpleMatchRepository, SimpleMatchRepository>();
+            builder.Services.AddSingleton<MauiApp.Services.StrategyService>();
 
             // Register ViewModels
             builder.Services.AddTransient<MainViewModel>();

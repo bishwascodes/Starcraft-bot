@@ -140,13 +140,16 @@ public partial class HistoryViewModel : ObservableObject
 
         try
         {
-            await Shell.Current.DisplayAlert(
+            await Shell.Current.DisplayAlertAsync(
                 $"{match.Race} - {match.Result}",
                 $"Duration: {match.DurationSeconds}s\n" +
-                $"Workers: {match.FinalWorkerCount}\n" +
-                $"Military: {match.FinalMilitaryCount}\n" +
+                $"Workers Built: {match.FinalWorkerCount}\n" +
+                $"Military Built: {match.FinalMilitaryCount}\n" +
+                $"Minerals Gathered: {match.FinalMinerals}\n" +
+                $"Gas Gathered: {match.FinalGas}\n" +
                 $"Expanded: {(match.DidExpand ? "Yes" : "No")}\n" +
-                $"Upgrades: {match.UpgradesCompleted}",
+                $"Upgrades: {match.UpgradesCompleted}\n" +
+                $"Strategy: {match.Strategy}",
                 "OK");
         }
         catch { }
@@ -183,8 +186,8 @@ public partial class HistoryViewModel : ObservableObject
                 {
                     var lastSync = _repository.LastSyncTime;
                     StatusMessage = lastSync.HasValue 
-                        ? $"⚠ Offline - Last sync: {lastSync.Value.ToLocalTime():MM/dd HH:mm}"
-                        : "⚠ Offline - No cached data";
+                        ? $"Offline - Last sync: {lastSync.Value.ToLocalTime():MM/dd HH:mm}"
+                        : "Offline - No cached data";
                 }
                 else
                 {

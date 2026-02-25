@@ -53,6 +53,13 @@ public class MyStarcraftBot : DefaultBWListener
     private bool _isUnderAttack = false;
     private int _productionBuildingsBuilt = 0;
 
+    // Cumulative match totals (totals built/gathered, not end-of-game snapshot)
+    private int _totalWorkersBuilt = 0;
+    private int _totalMineralsGathered = 0;
+    private int _totalGasGathered = 0;
+    private int _prevMinerals = 0;
+    private int _prevGas = 0;
+
     // Enhancement tracking
     private bool _hasExpanded = false;
     private int _upgradesResearched = 0;
@@ -139,6 +146,13 @@ public class MyStarcraftBot : DefaultBWListener
         _isUnderAttack = false;
         _productionBuildingsBuilt = 0;
 
+        // Reset cumulative totals
+        _totalWorkersBuilt = 0;
+        _totalMineralsGathered = 0;
+        _totalGasGathered = 0;
+        _prevMinerals = 0;
+        _prevGas = 0;
+
         // Reset enhancement tracking
         _hasExpanded = false;
         _upgradesResearched = 0;
@@ -170,11 +184,10 @@ public class MyStarcraftBot : DefaultBWListener
         // Reset tech tracking
         _completedUpgrades.Clear();
 
-        // Always start with Balanced strategy
-        CurrentStrategy = BotStrategy.Balanced;
+        // Preserve the strategy set via API; only fall back to Balanced if none was set
         _strategyUsage.Clear();
-        _strategyUsage[BotStrategy.Balanced] = 1;
-        _lastStrategy = BotStrategy.Balanced;
+        _strategyUsage[CurrentStrategy] = 1;
+        _lastStrategy = CurrentStrategy;
 
         Log($"Game started! Playing as {_race}");
         Log($"Starting location: {_self?.GetStartLocation()}");
@@ -205,14 +218,14 @@ public class MyStarcraftBot : DefaultBWListener
 
         var result = isWinner ? "Win" : "Loss";
         Log($"Game ended! Result: {(isWinner ? "VICTORY!" : "Defeat")}");
-        Log($"Final Stats - Workers: {WorkerCount}, Military: {MilitaryCount}, Military Created: {_militaryUnitsCreated}");
+        Log($"Total Stats - Workers Built: {_totalWorkersBuilt}, Military Created: {_militaryUnitsCreated}, Minerals: {_totalMineralsGathered}, Gas: {_totalGasGathered}");
         Log($"Enhancements - Expanded: {_hasExpanded}, Upgrades: {_upgradesResearched}, Defenses: {_defensiveBuildingsBuilt}");
 
-        // Capture final stats BEFORE resetting (to avoid race condition)
-        var finalWorkerCount = WorkerCount;
-        var finalMilitaryCount = MilitaryCount;
-        var finalMinerals = Minerals;
-        var finalGas = Gas;
+        // Capture cumulative totals BEFORE resetting (totals built/gathered, not snapshot)
+        var finalWorkerCount = _totalWorkersBuilt;
+        var finalMilitaryCount = _militaryUnitsCreated;
+        var finalMinerals = _totalMineralsGathered;
+        var finalGas = _totalGasGathered;
         var finalExpanded = _hasExpanded;
         var finalUpgrades = _upgradesResearched;
         var finalMilitaryCreated = _militaryUnitsCreated;
@@ -344,16 +357,27 @@ public class MyStarcraftBot : DefaultBWListener
             !u.GetUnitType().IsWorker() && 
             !u.GetUnitType().IsBuilding());
 
-        Minerals = _self.Minerals();
-        Gas = _self.Gas();
+        var newMinerals = _self.Minerals();
+        var newGas = _self.Gas();
+
+        // Accumulate gathered resources (positive delta = resources were gathered)
+        if (newMinerals > _prevMinerals)
+            _totalMineralsGathered += newMinerals - _prevMinerals;
+        if (newGas > _prevGas)
+            _totalGasGathered += newGas - _prevGas;
+
+        Minerals = newMinerals;
+        Gas = newGas;
+        _prevMinerals = newMinerals;
+        _prevGas = newGas;
         SupplyUsed = _self.SupplyUsed();
         SupplyTotal = _self.SupplyTotal();
-        
+
         if (WorkerCount > oldWorkerCount)
         {
             Log($"Worker count increased: {oldWorkerCount} -> {WorkerCount}");
         }
-        
+
         if (MilitaryCount > oldMilitaryCount)
         {
             Log($"Military count increased: {oldMilitaryCount} -> {MilitaryCount}");
@@ -1394,7 +1418,8 @@ public class MyStarcraftBot : DefaultBWListener
         
         if (unitType.IsWorker())
         {
-            Log($"Worker completed: {unitType}");
+            _totalWorkersBuilt++;
+            Log($"Worker completed: {unitType} (Total built: {_totalWorkersBuilt})");
         }
         else if (unitType.CanAttack() && !unitType.IsBuilding())
         {

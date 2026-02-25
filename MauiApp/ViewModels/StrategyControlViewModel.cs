@@ -8,6 +8,7 @@ namespace MauiApp.ViewModels;
 public partial class StrategyControlViewModel : ObservableObject
 {
     private readonly IBotApiService _botApiService;
+    private readonly StrategyService _strategyService;
 
     [ObservableProperty]
     private string _selectedStrategy = "Balanced";
@@ -29,9 +30,10 @@ public partial class StrategyControlViewModel : ObservableObject
         "Balanced"
     };
 
-    public StrategyControlViewModel(IBotApiService botApiService)
+    public StrategyControlViewModel(IBotApiService botApiService, StrategyService strategyService)
     {
         _botApiService = botApiService;
+        _strategyService = strategyService;
 
         // Pre-select default strategy from Preferences if available
         var defaultStrategy = Microsoft.Maui.Storage.Preferences.Get("DefaultStrategy", "Balanced");
@@ -51,6 +53,9 @@ public partial class StrategyControlViewModel : ObservableObject
 
         try
         {
+            // Persist & broadcast immediately via StrategyService (updates LiveDashboard etc.)
+            _strategyService.SetStrategy(SelectedStrategy);
+
             var success = await _botApiService.SetStrategyAsync(SelectedStrategy);
 
             if (success)
@@ -60,8 +65,8 @@ public partial class StrategyControlViewModel : ObservableObject
             }
             else
             {
-                StatusMessage = "Failed to change strategy";
-                StatusColor = Colors.Red;
+                StatusMessage = "Saved. Bot not running – will apply on next game start.";
+                StatusColor = Colors.Orange;
             }
         }
         catch (Exception ex)

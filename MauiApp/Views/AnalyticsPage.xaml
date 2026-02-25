@@ -107,11 +107,11 @@
                        BackgroundColor="{AppThemeBinding Light=#F5F5F5, Dark=#424242}">
                     <VerticalStackLayout Spacing="10">
                         <Grid ColumnDefinitions="*,Auto">
-                            <Label Grid.Column="0" Text="Average Workers"/>
+                            <Label Grid.Column="0" Text="Avg Workers Built"/>
                             <Label Grid.Column="1" Text="{Binding Statistics.AverageFinalWorkers, StringFormat='{0:F1}'}" FontAttributes="Bold"/>
                         </Grid>
                         <Grid ColumnDefinitions="*,Auto">
-                            <Label Grid.Column="0" Text="Average Military"/>
+                            <Label Grid.Column="0" Text="Avg Military Built"/>
                             <Label Grid.Column="1" Text="{Binding Statistics.AverageFinalMilitary, StringFormat='{0:F1}'}" FontAttributes="Bold"/>
                         </Grid>
                         <Grid ColumnDefinitions="*,Auto">
@@ -119,7 +119,7 @@
                             <Label Grid.Column="1" Text="{Binding Statistics.AverageUpgrades, StringFormat='{0:F1}'}" FontAttributes="Bold"/>
                         </Grid>
                         <Grid ColumnDefinitions="*,Auto">
-                            <Label Grid.Column="0" Text="Total Military Created"/>
+                            <Label Grid.Column="0" Text="Total Military Built"/>
                             <Label Grid.Column="1" Text="{Binding Statistics.TotalMilitaryCreated}" FontAttributes="Bold"/>
                         </Grid>
                     </VerticalStackLayout>

@@ -10,7 +10,8 @@ public partial class LiveDashboardViewModel : ObservableObject, IDisposable
 {
     private readonly ISignalRService _signalRService;
     private readonly IBotApiService _botApiService;
-    private readonly ISimpleMatchRepository _matchRepository;
+    private readonly ISimpleMatchRepository _match_repository;
+    private readonly MauiApp.Services.StrategyService _strategyService;
     private bool _isDisposed;
 
     [ObservableProperty]
@@ -63,15 +64,22 @@ public partial class LiveDashboardViewModel : ObservableObject, IDisposable
     public LiveDashboardViewModel(
         ISignalRService signalRService,
         IBotApiService botApiService,
-        ISimpleMatchRepository matchRepository)
+        ISimpleMatchRepository matchRepository,
+        MauiApp.Services.StrategyService strategyService)
     {
         _signalRService = signalRService ?? throw new ArgumentNullException(nameof(signalRService));
         _botApiService = botApiService ?? throw new ArgumentNullException(nameof(botApiService));
-        _matchRepository = matchRepository ?? throw new ArgumentNullException(nameof(matchRepository));
+        _match_repository = matchRepository ?? throw new ArgumentNullException(nameof(matchRepository));
+        _strategyService = strategyService ?? throw new ArgumentNullException(nameof(strategyService));
 
         // Subscribe to SignalR events
         _signalRService.GameStateReceived += OnGameStateReceived;
         _signalRService.ConnectionChanged += OnConnectionChanged;
+
+        // react to saved strategy changes
+        // subscribe to StrategyService updates
+        _strategyService.StrategyChanged += (s) => MainThread.BeginInvokeOnMainThread(() => StrategyMode = s);
+        StrategyMode = _strategyService.CurrentStrategy;
     }
 
     [RelayCommand]
@@ -202,7 +210,7 @@ public partial class LiveDashboardViewModel : ObservableObject, IDisposable
     {
         try
         {
-            var matches = await _matchRepository.GetMatchesAsync();
+            var matches = await _match_repository.GetMatchesAsync();
             CurrentMatch = matches.FirstOrDefault(m => m.Result == "Ongoing");
         }
         catch (Exception ex)
