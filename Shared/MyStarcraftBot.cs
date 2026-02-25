@@ -380,6 +380,7 @@ public class MyStarcraftBot : DefaultBWListener
             ManageStrategicBuildings();
             ManageMilitary();
             ManageAirForce();
+            ManageGasSpending(); // Spend accumulated gas on tech, upgrades, and cloaking
             ManageCombatMicro(); // Pro-level unit ability micro
         }
 
@@ -541,9 +542,14 @@ public class MyStarcraftBot : DefaultBWListener
 
         if (allMilitary.Count == 0) return;
 
-        Log($"Proximity counter-attack: {allMilitary.Count} units engaging {approachingEnemies.Count} enemies (incl. air support)!");
+        Log($"Proximity counter-attack: {allMilitary.Count} units engaging {approachingEnemies.Count} enemies (distributed)!");
         foreach (var unit in allMilitary)
-            unit.Attack(primaryTarget);
+        {
+            var closest = approachingEnemies
+                .OrderBy(e => unit.GetPosition().GetDistance(e.GetPosition()))
+                .First();
+            unit.Attack(closest);
+        }
 
         // Activate Stim Packs for Terran marines during proximity defense
         if (_race == Race.Terran)
@@ -652,13 +658,18 @@ public class MyStarcraftBot : DefaultBWListener
             BuildExpansion();
         }
 
-        // Improved supply management - Build when within 4 supply of max or at 75% capacity
+        // Proactive supply management - build ahead to prevent blocks
         if (SupplyTotal < 200)
         {
-            bool needsSupply = (SupplyTotal - SupplyUsed <= 4) || (SupplyUsed >= SupplyTotal * 0.75);
+            int supplyRemaining = SupplyTotal - SupplyUsed;
+            bool needsSupply = supplyRemaining <= 8 || (SupplyUsed >= SupplyTotal * 0.70);
+            bool urgentSupply = supplyRemaining <= 3;
             if (needsSupply)
             {
                 BuildSupply();
+                // Build a second supply depot simultaneously when urgent or rich
+                if (urgentSupply || Minerals > 300)
+                    BuildSupply(allowDuplicate: true);
             }
         }
 
@@ -767,17 +778,22 @@ public class MyStarcraftBot : DefaultBWListener
             .Where(e => e.GetPlayer().IsEnemy(_self) && !e.GetUnitType().IsBuilding())
             .ToList();
 
-        var nearbyEnemy = allEnemyUnits
+        var nearbyEnemies = allEnemyUnits
             .Where(e => military.Any(u => u.GetPosition().GetDistance(e.GetPosition()) < 20 * 32))
-            .OrderBy(e => e.GetHitPoints())
-            .FirstOrDefault();
+            .ToList();
 
-        if (nearbyEnemy != null)
+        if (nearbyEnemies.Count > 0)
         {
+            // True swarm: each unit attacks its own closest enemy
             foreach (var unit in military)
-                if (unit.IsIdle() || unit.GetPosition().GetDistance(nearbyEnemy.GetPosition()) > 10 * 32)
-                    unit.Attack(nearbyEnemy);
-            BotMode = "Swarming Nearby Enemy";
+            {
+                var closestEnemy = nearbyEnemies
+                    .OrderBy(e => unit.GetPosition().GetDistance(e.GetPosition()))
+                    .First();
+                if (unit.IsIdle() || unit.GetPosition().GetDistance(closestEnemy.GetPosition()) > 10 * 32)
+                    unit.Attack(closestEnemy);
+            }
+            BotMode = $"Swarming {nearbyEnemies.Count} Enemies";
             return;
         }
 
@@ -1289,18 +1305,19 @@ public class MyStarcraftBot : DefaultBWListener
                _self.Gas() >= unitType.GasPrice();
     }
 
-    private void BuildSupply()
+    private void BuildSupply(bool allowDuplicate = false)
     {
         if (Game == null || _self == null) return;
 
         var supplyType = GetSupplyType();
         if (supplyType == null) return;
 
-        // Check if already building supply
-        var buildingSupply = _self.GetUnits()
-            .Any(u => u.GetUnitType() == supplyType.Value && !u.IsCompleted());
-        
-        if (buildingSupply) return;
+        // Allow concurrent supply builds when urgently needed; cap at 2 in-progress
+        var buildingSupplyCount = _self.GetUnits()
+            .Count(u => u.GetUnitType() == supplyType.Value && !u.IsCompleted());
+
+        if (!allowDuplicate && buildingSupplyCount > 0) return;
+        if (buildingSupplyCount >= 2) return;
 
         if (_race == Race.Zerg && supplyType == UnitType.Zerg_Overlord)
         {
@@ -1402,31 +1419,51 @@ public class MyStarcraftBot : DefaultBWListener
 
         if (visibleEnemies.Count > 0)
         {
-            // Pro-level target priority: eliminate the units that threaten our army most first.
-            // Siege Tanks in siege mode / Lurkers / High Templars can wipe an army if ignored.
-            var target = visibleEnemies
-                .OrderBy(e =>
+            // Identify high-priority threats for focus fire
+            var highPriorityTargets = visibleEnemies
+                .Where(e =>
                 {
                     var ut = e.GetUnitType();
-                    if (ut == UnitType.Terran_Siege_Tank_Siege_Mode) return 0; // Enormous splash — kill first
-                    if (ut == UnitType.Zerg_Lurker) return 0;                  // Burrowed line-splash
-                    if (ut == UnitType.Protoss_High_Templar) return 0;         // Storm = instant army wipe
-                    if (ut == UnitType.Terran_Bunker) return 1;               // Protects infantry inside
-                    if (ut.CanAttack() && !ut.IsBuilding()) return 2;          // Standard combat units
-                    if (ut.IsWorker()) return 3;
-                    if (ut.CanProduce()) return 4;
-                    if (ut.IsResourceDepot()) return 5;
-                    return 6;
+                    return ut == UnitType.Terran_Siege_Tank_Siege_Mode ||
+                           ut == UnitType.Zerg_Lurker ||
+                           ut == UnitType.Protoss_High_Templar ||
+                           ut == UnitType.Terran_Bunker;
                 })
-                .ThenBy(e => e.GetHitPoints())
-                .FirstOrDefault();
+                .OrderBy(e => e.GetHitPoints())
+                .ToList();
 
-            if (target != null)
+            // Assign ~30% of army to focus-fire highest-priority threat
+            int focusCount = Math.Max(3, military.Count / 3);
+            int assigned = 0;
+            if (highPriorityTargets.Count > 0)
             {
-                Log($"Swarm targeting: {target.GetUnitType()} HP:{target.GetHitPoints()} ({visibleEnemies.Count} visible enemies total)");
-                foreach (var unit in military)
-                    unit.Attack(target);
+                var focusTarget = highPriorityTargets.First();
+                Log($"Focus-fire: {focusCount} units targeting {focusTarget.GetUnitType()} HP:{focusTarget.GetHitPoints()}");
+                foreach (var unit in military.Take(focusCount))
+                {
+                    unit.Attack(focusTarget);
+                    assigned++;
+                }
             }
+
+            // Remaining units: each attacks its own closest enemy for true distributed swarm
+            var combatEnemies = visibleEnemies
+                .Where(e => e.GetUnitType().CanAttack() || e.GetUnitType().IsBuilding())
+                .ToList();
+            if (combatEnemies.Count == 0) combatEnemies = visibleEnemies;
+
+            Log($"Swarm attack: {military.Count - assigned} units engaging {combatEnemies.Count} enemies (distributed)");
+            foreach (var unit in military.Skip(assigned))
+            {
+                var closest = combatEnemies
+                    .OrderBy(e => unit.GetPosition().GetDistance(e.GetPosition()))
+                    .First();
+                unit.Attack(closest);
+            }
+
+            // Activate Stim Packs for Terran Marines during attack
+            if (_race == Race.Terran)
+                ActivateStimPacks(military);
         }
         else
         {
@@ -1494,12 +1531,16 @@ public class MyStarcraftBot : DefaultBWListener
 
         if (nearbyEnemies.Count > 0)
         {
-            var target = nearbyEnemies.First();
-            Log($"Defending against {target.GetUnitType()}! Engaging with {military.Count} units!");
+            var closestThreat = nearbyEnemies.First();
+            Log($"Defending against {nearbyEnemies.Count} enemies! Engaging with {military.Count} units!");
 
+            // Distributed defense: each unit attacks its closest enemy
             foreach (var unit in military)
             {
-                unit.Attack(target);
+                var nearest = nearbyEnemies
+                    .OrderBy(e => unit.GetPosition().GetDistance(e.GetPosition()))
+                    .First();
+                unit.Attack(nearest);
             }
 
             // Workers fight back if enemy is very close (emergency)
@@ -1513,7 +1554,7 @@ public class MyStarcraftBot : DefaultBWListener
                 Log($"EMERGENCY! Sending {workers.Count} workers to defend!");
                 foreach (var worker in workers)
                 {
-                    worker.Attack(target);
+                    worker.Attack(closestThreat);
                 }
             }
         }
@@ -1561,15 +1602,16 @@ public class MyStarcraftBot : DefaultBWListener
 
         Log($"Counter-attacking {nearbyEnemies.Count} enemies! Primary target: {primaryTarget.GetUnitType()}");
 
-        // Assign military units to attack
+        // Distributed defense: each unit attacks its closest enemy
         foreach (var unit in military)
         {
-            // If unit is idle or far from combat, send to primary target
             if (unit.IsIdle() || unit.GetPosition().GetDistance(primaryTarget.GetPosition()) > 8 * 32)
             {
-                unit.Attack(primaryTarget);
+                var closestThreat = prioritizedEnemies
+                    .OrderBy(e => unit.GetPosition().GetDistance(e.GetPosition()))
+                    .First();
+                unit.Attack(closestThreat);
             }
-            // Otherwise let the unit continue attacking its current target
         }
 
         // Emergency worker defense if we're heavily outnumbered
@@ -2041,21 +2083,26 @@ public class MyStarcraftBot : DefaultBWListener
             var hasTemplarArchives = _self.GetUnits()
                 .Any(u => u.GetUnitType() == UnitType.Protoss_Templar_Archives && u.IsCompleted());
 
-            // Pro composition: 2 Zealots (meatshield) + 2 Dragoons (ranged DPS) + 1 High Templar (storm)
-            int slot = MilitaryCount % 5;
-            if (hasTemplarArchives && slot == 4)
+            bool gasRich = Gas > 300;
+
+            // Pro composition with gas spending: Zealots + Dragoons + Dark Templar (cloaked) + High Templar
+            int slot = MilitaryCount % 7;
+            if (hasTemplarArchives && (slot == 5 || (gasRich && slot % 3 == 0)))
+                return UnitType.Protoss_Dark_Templar; // Permanently cloaked assassin
+            if (hasTemplarArchives && (slot == 6 || (gasRich && slot % 4 == 0)))
                 return UnitType.Protoss_High_Templar;
-            if (hasCyberCore && slot >= 2)
-                return UnitType.Protoss_Dragoon;
+            if (hasCyberCore && (slot >= 2 || gasRich))
+                return UnitType.Protoss_Dragoon; // Costs 50 gas - helps spend gas
             return UnitType.Protoss_Zealot;
         }
         else if (buildingType == UnitType.Terran_Barracks)
         {
-            // Pro bio: 2 Marines + 1 Medic — Medics keep Marines alive, effectively doubling army lifespan
+            bool gasRich = Gas > 300;
+            // Bio composition: Marines + Medics; extra Medics when gas piling up — Medics keep Marines alive, effectively doubling army lifespan
             var hasAcademy = _self.GetUnits()
                 .Any(u => u.GetUnitType() == UnitType.Terran_Academy && u.IsCompleted());
-            if (hasAcademy && MilitaryCount % 3 == 2)
-                return UnitType.Terran_Medic;
+            if (hasAcademy && (MilitaryCount % 3 == 2 || gasRich))
+                return UnitType.Terran_Medic; // Costs 25 gas - helps spend gas
             return UnitType.Terran_Marine;
         }
         else if (buildingType == UnitType.Zerg_Spawning_Pool)
@@ -2065,11 +2112,14 @@ public class MyStarcraftBot : DefaultBWListener
         // Advanced production buildings
         else if (buildingType == UnitType.Terran_Factory)
         {
-            // Siege Tanks are the best Terran unit — build them as soon as Machine Shop exists
+            // Siege Tanks are the strongest Terran unit — build them as soon as Machine Shop exists
             var hasMachineShop = _self.GetUnits()
                 .Any(u => u.GetUnitType() == UnitType.Terran_Machine_Shop && u.IsCompleted());
             if (hasMachineShop)
-                return UnitType.Terran_Siege_Tank_Tank_Mode;
+                return UnitType.Terran_Siege_Tank_Tank_Mode; // Costs 100 gas
+            // Goliath for anti-air when gas is plentiful
+            if (Gas > 200)
+                return UnitType.Terran_Goliath; // Costs 50 gas
             return UnitType.Terran_Vulture;
         }
         else if (buildingType == UnitType.Zerg_Hydralisk_Den)
@@ -2186,7 +2236,7 @@ public class MyStarcraftBot : DefaultBWListener
             if (!_wasSupplyBlocked)
             {
                 Log("SUPPLY BLOCKED! Building supply immediately...");
-                BuildSupply();
+                BuildSupply(allowDuplicate: true);
             }
 
             SupplyBlockedFrames++;
@@ -2788,6 +2838,26 @@ public class MyStarcraftBot : DefaultBWListener
                     unit.UseTech(TechType.Spider_Mines, unit.GetPosition());
             }
 
+            // ── Wraith: Cloak when engaging enemies for invisible air strikes
+            else if (type == UnitType.Terran_Wraith &&
+                     _self.HasResearched(TechType.Cloaking_Field) && unit.GetEnergy() >= 25)
+            {
+                var nearEnemies = GetEnemiesNear(unit.GetPosition(), 8 * 32);
+                if (nearEnemies.Count >= 1)
+                    unit.UseTech(TechType.Cloaking_Field);
+            }
+
+            // ── Dark Templar: attack closest enemy (permanently cloaked)
+            else if (type == UnitType.Protoss_Dark_Templar && unit.IsIdle())
+            {
+                var nearEnemies = GetEnemiesNear(unit.GetPosition(), 10 * 32);
+                if (nearEnemies.Count > 0)
+                {
+                    var closest = nearEnemies.OrderBy(e => unit.GetPosition().GetDistance(e.GetPosition())).First();
+                    unit.Attack(closest);
+                }
+            }
+
             // ── Injured unit micro: pull back units below 20% HP ──────────
             if (type.CanAttack() && !type.IsBuilding() && !type.IsWorker() &&
                 unit.GetHitPoints() < type.MaxHitPoints() * 0.2 && !_isUnderAttack && !unit.IsMoving())
@@ -3288,4 +3358,183 @@ public class MyStarcraftBot : DefaultBWListener
             _ => null
         };
     }
-}
+
+    /// <summary>
+    /// Actively spend accumulated gas on advanced tech, upgrades, and cloaking.
+    /// Prevents gas from stacking up to 1500+ unused.
+    /// </summary>
+    private void ManageGasSpending()
+    {
+        if (Game == null || _self == null) return;
+        if (Gas < 200) return;
+
+        // Build a second advanced production building for more gas-heavy units
+        if (Gas > 300 && Minerals > 150)
+        {
+            var advType = GetAdvancedProductionBuildingType();
+            if (advType != null)
+            {
+                int count = _self.GetUnits().Count(u => u.GetUnitType() == advType.Value);
+                bool building = _self.GetUnits().Any(u => u.GetUnitType() == advType.Value && !u.IsCompleted());
+                if (count < 2 && !building && CanAfford(advType.Value))
+                {
+                    var builder = GetIdleWorker();
+                    if (builder != null)
+                    {
+                        var loc = _self.GetStartLocation();
+                        var tile = _race == Race.Protoss
+                            ? BuildLocation.Get(Game, advType.Value, loc, 64, 2)
+                            : Game.GetBuildLocation(advType.Value, loc, 64, advType.Value.RequiresCreep());
+                        if (tile != null && tile.IsValid(Game))
+                        {
+                            builder.Build(advType.Value, tile);
+                            Log($"Building extra {advType.Value} (gas dump)");
+                        }
+                    }
+                }
+            }
+        }
+
+        // Race-specific gas tech spending
+        if (_race == Race.Terran)
+            ManageTerranGasTech();
+        else if (_race == Race.Protoss)
+            ManageProtossGasTech();
+        else if (_race == Race.Zerg)
+            ManageZergGasTech();
+
+        // Build extra air units when gas is very high
+        if (Gas > 500 && _airProductionBuilt)
+            TrainAirUnits();
+    }
+
+    private void ManageTerranGasTech()
+    {
+        if (Game == null || _self == null) return;
+
+        // Build Armory for vehicle weapon/armor upgrades
+        var armory = _self.GetUnits().FirstOrDefault(u => u.GetUnitType() == UnitType.Terran_Armory && u.IsCompleted());
+        if (armory == null && !_self.GetUnits().Any(u => u.GetUnitType() == UnitType.Terran_Armory) &&
+            Minerals >= 100 && Gas >= 50)
+        {
+            var builder = GetIdleWorker();
+            if (builder != null)
+            {
+                var tile = Game.GetBuildLocation(UnitType.Terran_Armory, _self.GetStartLocation(), 64, false);
+                if (tile != null && tile.IsValid(Game))
+                {
+                    builder.Build(UnitType.Terran_Armory, tile);
+                    Log("Building Armory for vehicle upgrades (gas dump)");
+                }
+            }
+        }
+        else if (armory != null && !armory.IsUpgrading())
+        {
+            if (_self.GetUpgradeLevel(UpgradeType.Terran_Vehicle_Weapons) < 3)
+                armory.Upgrade(UpgradeType.Terran_Vehicle_Weapons);
+            else if (_self.GetUpgradeLevel(UpgradeType.Terran_Vehicle_Plating) < 3)
+                armory.Upgrade(UpgradeType.Terran_Vehicle_Plating);
+        }
+
+        // Build Control Tower add-on on Starport for Wraith Cloaking Field
+        var starport = _self.GetUnits()
+            .FirstOrDefault(u => u.GetUnitType() == UnitType.Terran_Starport && u.IsCompleted() && !u.IsConstructing());
+        bool hasControlTower = _self.GetUnits().Any(u => u.GetUnitType() == UnitType.Terran_Control_Tower);
+        if (starport != null && !hasControlTower && Minerals >= 50 && Gas >= 50)
+        {
+            starport.BuildAddon(UnitType.Terran_Control_Tower);
+            Log("Building Control Tower for Wraith Cloaking Field!");
+        }
+
+        // Research Cloaking Field at Control Tower
+        var controlTower = _self.GetUnits()
+            .FirstOrDefault(u => u.GetUnitType() == UnitType.Terran_Control_Tower && u.IsCompleted() && !u.IsResearching());
+        if (controlTower != null && !_self.HasResearched(TechType.Cloaking_Field) &&
+            Minerals >= 150 && Gas >= 150)
+        {
+            controlTower.Research(TechType.Cloaking_Field);
+            Log("Researching Cloaking Field â€” Wraiths become invisible!");
+        }
+    }
+
+    private void ManageProtossGasTech()
+    {
+        if (Game == null || _self == null) return;
+
+        // Shield upgrades at Forge (uses gas)
+        var forge = _self.GetUnits()
+            .FirstOrDefault(u => u.GetUnitType() == UnitType.Protoss_Forge && u.IsCompleted() && !u.IsUpgrading());
+        if (forge != null && _self.GetUpgradeLevel(UpgradeType.Protoss_Plasma_Shields) < 3)
+            forge.Upgrade(UpgradeType.Protoss_Plasma_Shields);
+
+        // Build Robotics Facility for Observers (invisible detector)
+        bool hasRoboFacility = _self.GetUnits().Any(u => u.GetUnitType() == UnitType.Protoss_Robotics_Facility && u.IsCompleted());
+        if (!hasRoboFacility && !_self.GetUnits().Any(u => u.GetUnitType() == UnitType.Protoss_Robotics_Facility) &&
+            Minerals >= 200 && Gas >= 200)
+        {
+            var builder = GetIdleWorker();
+            if (builder != null)
+            {
+                var tile = BuildLocation.Get(Game, UnitType.Protoss_Robotics_Facility, _self.GetStartLocation(), 64, 2);
+                if (tile != null && tile.IsValid(Game))
+                {
+                    builder.Build(UnitType.Protoss_Robotics_Facility, tile);
+                    Log("Building Robotics Facility â€” path to Observers and Reavers!");
+                }
+            }
+        }
+
+        // Build Observatory for Observer detection
+        bool hasObservatory = _self.GetUnits().Any(u => u.GetUnitType() == UnitType.Protoss_Observatory);
+        if (hasRoboFacility && !hasObservatory &&
+            !_self.GetUnits().Any(u => u.GetUnitType() == UnitType.Protoss_Observatory) &&
+            Minerals >= 50 && Gas >= 100)
+        {
+            var builder = GetIdleWorker();
+            if (builder != null)
+            {
+                var tile = BuildLocation.Get(Game, UnitType.Protoss_Observatory, _self.GetStartLocation(), 64, 2);
+                if (tile != null && tile.IsValid(Game))
+                {
+                    builder.Build(UnitType.Protoss_Observatory, tile);
+                    Log("Building Observatory â€” Observers (invisible detectors) unlocked!");
+                }
+            }
+        }
+
+        // Train Observers from Robotics Facility
+        if (_self.GetUnits().Any(u => u.GetUnitType() == UnitType.Protoss_Observatory && u.IsCompleted()))
+        {
+            var roboFacility = _self.GetUnits()
+                .FirstOrDefault(u => u.GetUnitType() == UnitType.Protoss_Robotics_Facility && u.IsCompleted() && !u.IsTraining());
+            var observerCount = _self.GetUnits().Count(u => u.GetUnitType() == UnitType.Protoss_Observer);
+            if (roboFacility != null && observerCount < 2 && CanAfford(UnitType.Protoss_Observer))
+            {
+                roboFacility.Train(UnitType.Protoss_Observer);
+                Log($"Training Observer #{observerCount + 1} â€” invisible flying detector!");
+            }
+        }
+    }
+
+    private void ManageZergGasTech()
+    {
+        if (Game == null || _self == null) return;
+
+        // Missile attack upgrades at Evolution Chamber (for Hydralisks)
+        var evoChamber = _self.GetUnits()
+            .FirstOrDefault(u => u.GetUnitType() == UnitType.Zerg_Evolution_Chamber && u.IsCompleted() && !u.IsUpgrading());
+        if (evoChamber != null && _self.GetUpgradeLevel(UpgradeType.Zerg_Missile_Attacks) < 3)
+            evoChamber.Upgrade(UpgradeType.Zerg_Missile_Attacks);
+
+        // Upgrade Hatchery to Lair for Spire access (Mutalisks)
+        if (!_self.GetUnits().Any(u => u.GetUnitType() == UnitType.Zerg_Lair || u.GetUnitType() == UnitType.Zerg_Hive))
+        {
+            var hatchery = _self.GetUnits()
+                .FirstOrDefault(u => u.GetUnitType() == UnitType.Zerg_Hatchery && u.IsCompleted());
+            if (hatchery != null && Minerals >= 150 && Gas >= 100)
+            {
+                hatchery.Morph(UnitType.Zerg_Lair);
+                Log("Morphing Hatchery to Lair â€” unlocks Spire for Mutalisks!");
+            }
+        }
+    }}
