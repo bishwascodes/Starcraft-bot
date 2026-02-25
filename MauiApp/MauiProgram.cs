@@ -64,6 +64,7 @@ namespace MauiApp
             builder.Services.AddTransient<LiveDashboardViewModel>();
             builder.Services.AddTransient<StrategyControlViewModel>();
             builder.Services.AddTransient<EventTimelineViewModel>();
+            builder.Services.AddTransient<SettingsViewModel>();
 
             // Register Pages
             builder.Services.AddTransient<MainPage>();
@@ -74,6 +75,7 @@ namespace MauiApp
             builder.Services.AddTransient<LiveDashboardPage>();
             builder.Services.AddTransient<StrategyControlPage>();
             builder.Services.AddTransient<EventTimelinePage>();
+            builder.Services.AddTransient<SettingsPage>();
 
 #if DEBUG
             builder.Logging.AddDebug();

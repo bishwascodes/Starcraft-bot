@@ -177,7 +177,7 @@ public class MatchesController : ControllerBase
             StartTime = DateTime.UtcNow,
             Result = "Ongoing",
             Race = createDto?.Race,
-            Strategy = createDto?.Strategy
+            Strategy = string.IsNullOrWhiteSpace(createDto?.Strategy) ? "Defensive" : createDto?.Strategy
         };
 
         var createdMatch = await _matchRepository.CreateMatchAsync(match);

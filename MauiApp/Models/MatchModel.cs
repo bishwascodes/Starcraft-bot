@@ -44,6 +44,9 @@ public class MatchModel
     [JsonPropertyName("race")]
     public string? Race { get; set; }
 
+    [JsonPropertyName("strategy")]
+    public string? Strategy { get; set; }
+
     [JsonPropertyName("durationSeconds")]
     [SQLite.Ignore]
     public int? DurationSeconds => EndTime.HasValue 

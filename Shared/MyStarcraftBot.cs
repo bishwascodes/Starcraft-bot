@@ -42,6 +42,10 @@ public class MyStarcraftBot : DefaultBWListener
     // Strategic Modes (Feature 2)
     public BotStrategy CurrentStrategy { get; set; } = BotStrategy.Balanced;
 
+    // Track strategy usage during match
+    private readonly Dictionary<BotStrategy, int> _strategyUsage = new();
+    private BotStrategy _lastStrategy = BotStrategy.Balanced;
+
     private Player? _self;
     private Race _race = Race.Unknown;
     private int _frameCount = 0;
@@ -166,6 +170,12 @@ public class MyStarcraftBot : DefaultBWListener
         // Reset tech tracking
         _completedUpgrades.Clear();
 
+        // Always start with Balanced strategy
+        CurrentStrategy = BotStrategy.Balanced;
+        _strategyUsage.Clear();
+        _strategyUsage[BotStrategy.Balanced] = 1;
+        _lastStrategy = BotStrategy.Balanced;
+
         Log($"Game started! Playing as {_race}");
         Log($"Starting location: {_self?.GetStartLocation()}");
         Log($"Strategy: {CurrentStrategy}");
@@ -208,6 +218,13 @@ public class MyStarcraftBot : DefaultBWListener
         var finalMilitaryCreated = _militaryUnitsCreated;
         var matchId = _currentMatchId;
 
+        // Determine most used strategy
+        BotStrategy mostUsedStrategy = BotStrategy.Balanced;
+        if (_strategyUsage.Count > 0)
+        {
+            mostUsedStrategy = _strategyUsage.OrderByDescending(kv => kv.Value).First().Key;
+        }
+
         // Update match record with final statistics via HTTP API
         _ = Task.Run(async () =>
         {
@@ -224,7 +241,8 @@ public class MyStarcraftBot : DefaultBWListener
                         DidExpand = finalExpanded,
                         UpgradesCompleted = finalUpgrades,
                         Result = result,
-                        TotalMilitaryCreated = finalMilitaryCreated
+                        TotalMilitaryCreated = finalMilitaryCreated,
+                        Strategy = mostUsedStrategy.ToString()
                     };
 
                     await UpdateMatchRecordAsync(matchId.Value, matchEndData);
@@ -240,6 +258,12 @@ public class MyStarcraftBot : DefaultBWListener
                 Log($"Failed to update match record: {ex.Message}");
             }
         });
+
+        // Log strategy usage
+        foreach (var strategy in _strategyUsage)
+        {
+            Log($"Strategy {strategy.Key} used: {strategy.Value} times");
+        }
 
         // Reset counters AFTER capturing values
         WorkerCount = 0;
@@ -296,6 +320,9 @@ public class MyStarcraftBot : DefaultBWListener
         Game.DrawTextScreen(100, 160, $"Under Attack: {(_isUnderAttack ? "YES!" : "No")}");
         Game.DrawTextScreen(100, 180, $"Expansions: {(_hasExpanded ? "1" : "0")} | Upgrades: {_upgradesResearched} | Defense: {_defensiveBuildingsBuilt}");
         Game.DrawTextScreen(100, 200, $"Strategy: {CurrentStrategy} | Scout: {(ScoutSent ? "Sent" : "No")} | Enemy Found: {(EnemyLocationDiscovered ? "YES" : "No")}");
+
+        // Track strategy usage
+        TrackStrategyChange(CurrentStrategy);
 
         if (_frameCount % 120 == 0)
         {
@@ -1648,34 +1675,34 @@ public class MyStarcraftBot : DefaultBWListener
             return;
         }
 
-        //Creates 2+ different military unit types
-
-        // For Protoss and Terran, build directly
-        if (!CanAfford(defenseType.Value)) return;
-
-        var defBuilder = _self.GetUnits()
-            .Where(u => u.GetUnitType().IsWorker() && (u.IsIdle() || u.IsGatheringMinerals()))
-            .FirstOrDefault();
-
-        if (defBuilder == null) return;
-
-        var defBuildLocation = _self.GetStartLocation();
-        TilePosition defTargetTile;
-
-        if (_race == Race.Protoss)
+        //For Terran and Protoss, directly build the defensive structure
+        if (CanAfford(defenseType.Value))
         {
-            defTargetTile = BuildLocation.Get(Game, defenseType.Value, defBuildLocation, 20, 2);
-        }
-        else
-        {
-            defTargetTile = Game.GetBuildLocation(defenseType.Value, defBuildLocation, 20, false);
-        }
+            var builder = _self.GetUnits()
+                .Where(u => u.GetUnitType().IsWorker() && (u.IsIdle() || u.IsGatheringMinerals()))
+                .FirstOrDefault();
 
-        if (defTargetTile != null && defTargetTile.IsValid(Game))
-        {
-            defBuilder.Build(defenseType.Value, defTargetTile);
-            _defensiveBuildingsBuilt++;
-            Log($"Building {defenseType.Value} (Defense {_defensiveBuildingsBuilt}/{defenseTarget}, Strategy: {CurrentStrategy})");
+            if (builder != null)
+            {
+                var buildLocation = _self.GetStartLocation();
+                TilePosition targetTile;
+
+                if (_race == Race.Protoss)
+                {
+                    targetTile = BuildLocation.Get(Game, defenseType.Value, buildLocation, 20, 2);
+                }
+                else
+                {
+                    targetTile = Game.GetBuildLocation(defenseType.Value, buildLocation, 20, false);
+                }
+
+                if (targetTile != null && targetTile.IsValid(Game))
+                {
+                    builder.Build(defenseType.Value, targetTile);
+                    _defensiveBuildingsBuilt++;
+                    Log($"Building {defenseType.Value} (Defense {_defensiveBuildingsBuilt}/{defenseTarget}, Strategy: {CurrentStrategy})");
+                }
+            }
         }
     }
 
@@ -2107,4 +2134,15 @@ public class MyStarcraftBot : DefaultBWListener
     public override void OnUnitRenegade(Unit unit) { }
     public override void OnSaveGame(string gameName) { }
     public override void OnUnitDiscover(Unit unit) { }
+
+    private void TrackStrategyChange(BotStrategy newStrategy)
+    {
+        if (newStrategy != _lastStrategy)
+        {
+            if (!_strategyUsage.ContainsKey(newStrategy))
+                _strategyUsage[newStrategy] = 0;
+            _strategyUsage[newStrategy]++;
+            _lastStrategy = newStrategy;
+        }
+    }
 }

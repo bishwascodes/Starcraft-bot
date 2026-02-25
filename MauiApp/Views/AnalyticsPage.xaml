@@ -19,7 +19,10 @@
             <VerticalStackLayout Padding="20" Spacing="20">
                 
                 <!-- Statistics Cards -->
-                <Label Text="Performance Summary" FontSize="24" FontAttributes="Bold"/>
+                <HorizontalStackLayout Spacing="10">
+                    <Label Text="Performance Summary" FontSize="24" FontAttributes="Bold"/>
+                    <ActivityIndicator IsRunning="{Binding IsRefreshing}" IsVisible="{Binding IsRefreshing}" WidthRequest="28" HeightRequest="28" VerticalOptions="Center"/>
+                </HorizontalStackLayout>
                 
                 <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" 
                       ColumnSpacing="10" RowSpacing="10">
@@ -39,6 +42,9 @@
                             <Label Text="Win Rate" FontSize="14" Opacity="0.7"/>
                             <Label Text="{Binding Statistics.WinRate, StringFormat='{0:F1}%'}" 
                                    FontSize="32" FontAttributes="Bold"/>
+                            <ProgressBar Progress="{Binding Statistics.WinRateDecimal}"
+                                         ProgressColor="#4CAF50"
+                                         HeightRequest="8"/>
                         </VerticalStackLayout>
                     </Frame>
 
@@ -73,6 +79,26 @@
                 <Frame Padding="10" CornerRadius="10" 
                        BackgroundColor="{AppThemeBinding Light=White, Dark=#2C2C2C}">
                     <charts:ChartView Chart="{Binding GamePlayDurationChart}" HeightRequest="250"/>
+                </Frame>
+
+                <!-- Strategy Performance Chart -->
+                <Label Text="Strategy Performance (Win Rate vs Loss Rate)" FontSize="20" FontAttributes="Bold" Margin="0,20,0,0"/>
+                <!-- Legend -->
+                <HorizontalStackLayout Spacing="12" Margin="10,0,0,0">
+                    <HorizontalStackLayout Spacing="6">
+                        <BoxView Color="#4CAF50" WidthRequest="16" HeightRequest="16" VerticalOptions="Center" CornerRadius="3"/>
+                        <Label Text="Win" FontSize="12" VerticalOptions="Center"/>
+                    </HorizontalStackLayout>
+                    <HorizontalStackLayout Spacing="6">
+                        <BoxView Color="#F44336" WidthRequest="16" HeightRequest="16" VerticalOptions="Center" CornerRadius="3"/>
+                        <Label Text="Loss" FontSize="12" VerticalOptions="Center"/>
+                    </HorizontalStackLayout>
+                </HorizontalStackLayout>
+                <Frame Padding="10" CornerRadius="10" 
+                       BackgroundColor="{AppThemeBinding Light=White, Dark=#2C2C2C}">
+                    <ScrollView Orientation="Horizontal">
+                        <charts:ChartView Chart="{Binding StrategyPerformanceChart}" HeightRequest="280" WidthRequest="{Binding StrategyChartWidth}"/>
+                    </ScrollView>
                 </Frame>
 
                 <!-- Detailed Stats -->

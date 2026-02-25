@@ -5,13 +5,6 @@ namespace MauiApp.Services;
 /// <summary>
 /// Simplified repository with Preferences-based caching
 /// </summary>
-public interface ISimpleMatchRepository
-{
-    Task<List<MatchModel>> GetMatchesAsync(bool forceRefresh = false);
-    Task<MatchStatisticsModel> GetStatisticsAsync(bool forceRefresh = false);
-    bool IsOnline { get; }
-    DateTime? LastSyncTime { get; }
-}
 
 public class SimpleMatchRepository : ISimpleMatchRepository
 {
@@ -33,12 +26,32 @@ public class SimpleMatchRepository : ISimpleMatchRepository
 
     public DateTime? LastSyncTime => (_cacheService as MatchCacheService)?.GetLastSyncTime();
 
-    public async Task<List<MatchModel>> GetMatchesAsync(bool forceRefresh = false)
+    // Legacy interface method for compatibility
+    public Task<List<MatchModel>> GetMatchesAsync(bool forceRefresh = false)
+        => GetMatchesAsync(forceRefresh, null, null, null, null, 50);
+
+    public async Task<List<MatchModel>> GetMatchesAsync(
+        bool forceRefresh = false,
+        string? strategy = null,
+        string? result = null,
+        DateTime? from = null,
+        DateTime? to = null,
+        int limit = 50)
     {
-        // If offline, return cache immediately
+        // If offline, return filtered cache immediately
         if (!IsOnline)
         {
-            return await _cacheService.GetCachedMatchesAsync();
+            var cached = await _cacheService.GetCachedMatchesAsync();
+            var filteredCache = cached.AsQueryable();
+            if (!string.IsNullOrWhiteSpace(strategy))
+                filteredCache = filteredCache.Where(m => !string.IsNullOrWhiteSpace(m.Strategy) && m.Strategy.Equals(strategy, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(result))
+                filteredCache = filteredCache.Where(m => !string.IsNullOrWhiteSpace(m.Result) && m.Result.Equals(result, StringComparison.OrdinalIgnoreCase));
+            if (from.HasValue)
+                filteredCache = filteredCache.Where(m => m.StartTime >= from.Value);
+            if (to.HasValue)
+                filteredCache = filteredCache.Where(m => m.StartTime <= to.Value);
+            return filteredCache.OrderByDescending(m => m.StartTime).Take(limit > 0 ? limit : 50).ToList();
         }
 
         // If online and force refresh, fetch from API
@@ -46,10 +59,11 @@ public class SimpleMatchRepository : ISimpleMatchRepository
         {
             try
             {
-                var apiMatches = await _apiService.GetAllMatchesAsync();
-                if (apiMatches.Count > 0)
+                var apiMatches = await _apiService.GetAllMatchesAsync(strategy, result, from, to, limit);
+                if (apiMatches != null)
                 {
-                    await _cacheService.SaveMatchesCacheAsync(apiMatches);
+                    if (apiMatches.Count > 0)
+                        await _cacheService.SaveMatchesCacheAsync(apiMatches);
                     return apiMatches;
                 }
             }
@@ -63,17 +77,33 @@ public class SimpleMatchRepository : ISimpleMatchRepository
         // Try API first, fallback to cache
         try
         {
-            var apiMatches = await _apiService.GetAllMatchesAsync();
-            if (apiMatches.Count > 0)
+            var apiMatches = await _apiService.GetAllMatchesAsync(strategy, result, from, to, limit);
+            if (apiMatches != null)
             {
-                // Save to cache in background (don't await)
-                _ = Task.Run(async () => await _cacheService.SaveMatchesCacheAsync(apiMatches));
+                if (apiMatches.Count > 0)
+                {
+                    // Save to cache in background (don't await)
+                    _ = Task.Run(async () => await _cacheService.SaveMatchesCacheAsync(apiMatches));
+                }
+
+                // Return API response even if empty (honor filters)
                 return apiMatches;
             }
         }
         catch
         {
             // API failed, use cache
+            var cached = await _cacheService.GetCachedMatchesAsync();
+            var filteredCache = cached.AsQueryable();
+            if (!string.IsNullOrWhiteSpace(strategy))
+                filteredCache = filteredCache.Where(m => !string.IsNullOrWhiteSpace(m.Strategy) && m.Strategy.Equals(strategy, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(result))
+                filteredCache = filteredCache.Where(m => !string.IsNullOrWhiteSpace(m.Result) && m.Result.Equals(result, StringComparison.OrdinalIgnoreCase));
+            if (from.HasValue)
+                filteredCache = filteredCache.Where(m => m.StartTime >= from.Value);
+            if (to.HasValue)
+                filteredCache = filteredCache.Where(m => m.StartTime <= to.Value);
+            return filteredCache.OrderByDescending(m => m.StartTime).Take(limit > 0 ? limit : 50).ToList();
         }
 
         return await _cacheService.GetCachedMatchesAsync();
@@ -104,5 +134,19 @@ public class SimpleMatchRepository : ISimpleMatchRepository
         }
 
         return await _cacheService.GetCachedStatisticsAsync() ?? new MatchStatisticsModel();
+    }
+
+    public async Task<List<StrategyPerformanceModel>> GetStrategyPerformanceAsync(bool forceRefresh = false)
+    {
+        // No caching for strategy analytics, always fetch from API if online
+        if (IsOnline)
+        {
+            try
+            {
+                return await _apiService.GetStrategyPerformanceAsync();
+            }
+            catch { }
+        }
+        return new List<StrategyPerformanceModel>();
     }
 }

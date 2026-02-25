@@ -13,7 +13,37 @@
                                         Command="{Binding PageAppearingCommand}" />
     </ContentPage.Behaviors>
 
-    <Grid RowDefinitions="Auto,*,Auto">
+    <Grid RowDefinitions="Auto,Auto,*,Auto">
+
+        <!-- Filter Controls -->
+        <Frame Grid.Row="0" Padding="10" Margin="10,5,10,5" CornerRadius="8" BackgroundColor="{AppThemeBinding Light=#F5F5F5, Dark=#333}">
+            <VerticalStackLayout Spacing="8">
+                <HorizontalStackLayout Spacing="12">
+                    <!-- Strategy Picker -->
+                    <Picker Title="Strategy" WidthRequest="120"
+                            ItemsSource="{Binding Strategies}"
+                            SelectedItem="{Binding SelectedStrategy, Mode=TwoWay}"/>
+
+                    <!-- Result Toggle -->
+                    <Picker Title="Result" WidthRequest="100"
+                            ItemsSource="{Binding Results}"
+                            SelectedItem="{Binding SelectedResult, Mode=TwoWay}"/>
+
+                    <!-- Clear Filters Button -->
+                    <Button Text="Clear" Command="{Binding ClearFiltersCommand}"
+                            BackgroundColor="#EF5350" TextColor="White" CornerRadius="6"
+                            Padding="10,0" HeightRequest="40" VerticalOptions="Center"/>
+                </HorizontalStackLayout>
+                <HorizontalStackLayout Spacing="12">
+                    <Label Text="From:" VerticalOptions="Center" FontSize="13"/>
+                    <DatePicker Date="{Binding FromDate, Mode=TwoWay}" Format="MMM dd yyyy" WidthRequest="140"/>
+                    <Label Text="To:" VerticalOptions="Center" FontSize="13"/>
+                    <DatePicker Date="{Binding ToDate, Mode=TwoWay}" Format="MMM dd yyyy" WidthRequest="140"/>
+                </HorizontalStackLayout>
+            </VerticalStackLayout>
+        </Frame>
+
+        <Grid Grid.Row="1" Grid.RowSpan="3" RowDefinitions="Auto,*,Auto">
 
         <!-- Status Header -->
         <Frame Grid.Row="0" 
@@ -129,5 +159,6 @@
                Opacity="0.6"
                HorizontalOptions="Center"
                Margin="0,5,0,10"/>
+        </Grid>
     </Grid>
 </ContentPage>

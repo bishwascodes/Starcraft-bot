@@ -39,4 +39,7 @@ public class MatchStatisticsModel
 
     [JsonPropertyName("totalMilitaryCreated")]
     public int TotalMilitaryCreated { get; set; }
+
+    // Computed for ProgressBar (0.0 to 1.0)
+    public double WinRateDecimal => WinRate / 100.0;
 }

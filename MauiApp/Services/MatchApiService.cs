@@ -6,14 +6,6 @@ namespace MauiApp.Services;
 /// <summary>
 /// Service for accessing match history from the API
 /// </summary>
-public interface IMatchApiService
-{
-    Task<List<MatchModel>> GetAllMatchesAsync();
-    Task<MatchModel?> GetMatchByIdAsync(int id);
-    Task<MatchStatisticsModel> GetStatisticsAsync();
-    Task<MatchModel?> GetOngoingMatchAsync();
-    Task<MatchModel?> UpdateMatchAsync(int id, UpdateMatchModel updateModel);
-}
 
 public class MatchApiService : IMatchApiService
 {
@@ -25,11 +17,34 @@ public class MatchApiService : IMatchApiService
         _httpClient = httpClient;
     }
 
-    public async Task<List<MatchModel>> GetAllMatchesAsync()
+    // Legacy interface method for compatibility
+    public Task<List<MatchModel>> GetAllMatchesAsync()
+        => GetAllMatchesAsync(null, null, null, null, 50);
+
+    public async Task<List<MatchModel>> GetAllMatchesAsync(
+        string? strategy = null,
+        string? result = null,
+        DateTime? from = null,
+        DateTime? to = null,
+        int limit = 50)
     {
         try
         {
-            var matches = await _httpClient.GetFromJsonAsync<List<MatchModel>>(BaseUrl);
+            var query = new List<string>();
+            if (!string.IsNullOrWhiteSpace(strategy))
+                query.Add($"strategy={Uri.EscapeDataString(strategy)}");
+            if (!string.IsNullOrWhiteSpace(result))
+                query.Add($"result={Uri.EscapeDataString(result)}");
+            if (from.HasValue)
+                query.Add($"from={from.Value:yyyy-MM-dd}");
+            if (to.HasValue)
+                query.Add($"to={to.Value:yyyy-MM-dd}");
+            if (limit > 0)
+                query.Add($"limit={limit}");
+            var url = BaseUrl;
+            if (query.Count > 0)
+                url += "?" + string.Join("&", query);
+            var matches = await _httpClient.GetFromJsonAsync<List<MatchModel>>(url);
             return matches ?? new List<MatchModel>();
         }
         catch (Exception ex)
@@ -101,6 +116,21 @@ public class MatchApiService : IMatchApiService
         {
             System.Diagnostics.Debug.WriteLine($"Error updating match {id}: {ex.Message}");
             return null;
+        }
+    }
+
+    public async Task<List<StrategyPerformanceModel>> GetStrategyPerformanceAsync()
+    {
+        try
+        {
+            var url = "http://localhost:5000/api/analytics/by-strategy";
+            var data = await _httpClient.GetFromJsonAsync<List<StrategyPerformanceModel>>(url);
+            return data ?? new List<StrategyPerformanceModel>();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error fetching strategy analytics: {ex.Message}");
+            return new List<StrategyPerformanceModel>();
         }
     }
 }

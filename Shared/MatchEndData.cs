@@ -13,4 +13,5 @@ public class MatchEndData
     public int UpgradesCompleted { get; set; }
     public string Result { get; set; } = string.Empty;
     public int TotalMilitaryCreated { get; set; }
+    public string Strategy { get; set; } = string.Empty;
 }

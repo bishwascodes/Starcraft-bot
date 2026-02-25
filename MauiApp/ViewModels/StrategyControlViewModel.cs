@@ -32,6 +32,11 @@ public partial class StrategyControlViewModel : ObservableObject
     public StrategyControlViewModel(IBotApiService botApiService)
     {
         _botApiService = botApiService;
+
+        // Pre-select default strategy from Preferences if available
+        var defaultStrategy = Microsoft.Maui.Storage.Preferences.Get("DefaultStrategy", "Balanced");
+        if (!string.IsNullOrWhiteSpace(defaultStrategy) && Strategies.Contains(defaultStrategy))
+            SelectedStrategy = defaultStrategy;
     }
 
     [RelayCommand]

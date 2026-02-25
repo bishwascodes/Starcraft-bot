@@ -13,6 +13,14 @@ namespace MauiApp.ViewModels;
 public partial class AnalyticsViewModel : ObservableObject
 {
     private readonly ISimpleMatchRepository _repository;
+    [ObservableProperty]
+    private List<StrategyPerformanceModel> _strategyPerformance = new();
+
+    [ObservableProperty]
+    private Microcharts.Chart? _strategyPerformanceChart;
+
+    [ObservableProperty]
+    private double _strategyChartWidth = 300;
 
     [ObservableProperty]
     private MatchStatisticsModel _statistics = new();
@@ -68,6 +76,10 @@ public partial class AnalyticsViewModel : ObservableObject
             var matches = await _repository.GetMatchesAsync(forceRefresh);
             System.Diagnostics.Debug.WriteLine($"[AnalyticsViewModel] Loaded {matches.Count} matches");
 
+            // Load strategy performance analytics
+            var strategyData = await _repository.GetStrategyPerformanceAsync(forceRefresh);
+            StrategyPerformance = strategyData;
+
             // Update UI on main thread
             await MainThread.InvokeOnMainThreadAsync(() =>
             {
@@ -77,6 +89,7 @@ public partial class AnalyticsViewModel : ObservableObject
                 {
                     CreateWinLossChart();
                     CreateGamePlayDurationChart(matches);
+                    CreateStrategyPerformanceChart();
                 }
 
                 System.Diagnostics.Debug.WriteLine($"[AnalyticsViewModel] HasData={HasData}");
@@ -87,7 +100,8 @@ public partial class AnalyticsViewModel : ObservableObject
             System.Diagnostics.Debug.WriteLine($"[AnalyticsViewModel] Error in LoadDataAsync: {ex.Message}");
             await MainThread.InvokeOnMainThreadAsync(async () =>
             {
-                await Shell.Current.DisplayAlert("Error", $"Failed to load analytics: {ex.Message}", "OK");
+                if (Shell.Current != null)
+                    await Shell.Current.DisplayAlertAsync("Error", $"Failed to load analytics: {ex.Message}", "OK");
                 HasData = false;
             });
         }
@@ -99,6 +113,58 @@ public partial class AnalyticsViewModel : ObservableObject
                 System.Diagnostics.Debug.WriteLine("[AnalyticsViewModel] LoadDataAsync completed");
             });
         }
+    }
+
+    private void CreateStrategyPerformanceChart()
+    {
+        if (StrategyPerformance == null || StrategyPerformance.Count == 0)
+        {
+            StrategyPerformanceChart = null;
+            return;
+        }
+
+        var entries = new List<Microcharts.ChartEntry>();
+
+        foreach (var sp in StrategyPerformance)
+        {
+            float winRate = (float)(sp.WinRate * 100);
+            float lossRate = 100f - winRate;
+            string shortName = sp.Strategy?.Length > 4 ? sp.Strategy.Substring(0, 4) : sp.Strategy ?? "?";
+
+            // Green bar for win rate
+            entries.Add(new Microcharts.ChartEntry(winRate)
+            {
+                Label = $"{shortName}W",
+                ValueLabel = $"{winRate:F0}%",
+                Color = SkiaSharp.SKColor.Parse("#4CAF50"),
+                ValueLabelColor = SkiaSharp.SKColor.Parse("#4CAF50")
+            });
+
+            // Red bar for loss rate
+            entries.Add(new Microcharts.ChartEntry(lossRate)
+            {
+                Label = $"{shortName}L",
+                ValueLabel = $"{lossRate:F0}%",
+                Color = SkiaSharp.SKColor.Parse("#F44336"),
+                ValueLabelColor = SkiaSharp.SKColor.Parse("#F44336")
+            });
+        }
+
+        StrategyPerformanceChart = new Microcharts.BarChart
+        {
+            Entries = entries,
+            LabelTextSize = 12,
+            ValueLabelTextSize = 12,
+            ValueLabelOrientation = Microcharts.Orientation.Horizontal,
+            LabelOrientation = Microcharts.Orientation.Horizontal,
+            BackgroundColor = SkiaSharp.SKColors.Transparent,
+            MaxValue = 100
+        };
+
+        // Compute preferred width so each bar (we have two entries per strategy) is max 80px
+        var barCount = entries.Count;
+        var desiredWidth = Math.Min(80 * barCount, 80 * 6); // cap to reasonable size (6 bars * 80)
+        StrategyChartWidth = Math.Max(desiredWidth, 300);
     }
 
     private void CreateWinLossChart()
@@ -138,7 +204,7 @@ public partial class AnalyticsViewModel : ObservableObject
         WinLossChart = new DonutChart
         {
             Entries = entries,
-            LabelTextSize = 40,
+            LabelTextSize = 14,
             BackgroundColor = SKColors.Transparent
         };
     }

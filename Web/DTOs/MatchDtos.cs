@@ -17,7 +17,7 @@ public class MatchDto
     public string Result { get; set; } = string.Empty;
     public int TotalMilitaryCreated { get; set; }
     public string? Race { get; set; }
-    public string? Strategy { get; set; }
+    public string? Strategy { get; set; } = "Defensive";
     public int? DurationSeconds { get; set; }
 }
 
@@ -27,7 +27,7 @@ public class MatchDto
 public class CreateMatchDto
 {
     public string? Race { get; set; }
-    public string? Strategy { get; set; }
+    public string? Strategy { get; set; } = "Defensive";
 }
 
 /// <summary>
@@ -43,7 +43,7 @@ public class UpdateMatchDto
     public int UpgradesCompleted { get; set; }
     public string Result { get; set; } = string.Empty;
     public int TotalMilitaryCreated { get; set; }
-    public string? Strategy { get; set; }
+    public string? Strategy { get; set; } = "Defensive";
 }
 
 /// <summary>

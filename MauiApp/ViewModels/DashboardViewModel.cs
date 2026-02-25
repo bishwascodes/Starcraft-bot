@@ -102,7 +102,10 @@ public partial class DashboardViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            await Shell.Current.DisplayAlert("Error", $"Failed to send command: {ex.Message}", "OK");
+            if (Shell.Current != null)
+            {
+                await Shell.Current.DisplayAlertAsync("Error", $"Failed to send command: {ex.Message}", "OK");
+            }
         }
     }
 

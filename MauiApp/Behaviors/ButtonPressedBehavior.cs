@@ -26,8 +26,8 @@ public class ButtonPressedBehavior : Behavior<Button>
 
         // Scale down and reduce opacity for pressed effect
         await Task.WhenAll(
-            _button.ScaleTo(0.92, 100, Easing.CubicOut),
-            _button.FadeTo(0.7, 100, Easing.CubicOut)
+            _button.ScaleToAsync(0.92, 100, Easing.CubicOut),
+            _button.FadeToAsync(0.7, 100, Easing.CubicOut)
         );
     }
 
@@ -37,11 +37,11 @@ public class ButtonPressedBehavior : Behavior<Button>
 
         // Scale back up and restore opacity with a slight bounce
         await Task.WhenAll(
-            _button.ScaleTo(1.05, 100, Easing.CubicOut),
-            _button.FadeTo(1.0, 100, Easing.CubicOut)
+            _button.ScaleToAsync(1.05, 100, Easing.CubicOut),
+            _button.FadeToAsync(1.0, 100, Easing.CubicOut)
         );
 
         // Settle back to normal
-        await _button.ScaleTo(1.0, 100, Easing.CubicIn);
+        await _button.ScaleToAsync(1.0, 100, Easing.CubicIn);
     }
 }

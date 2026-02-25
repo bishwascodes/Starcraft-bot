@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:MauiApp.ViewModels"
+             x:Class="MauiApp.Views.SettingsPage"
+             x:DataType="vm:SettingsViewModel"
+             Title="Settings">
+    <VerticalStackLayout Padding="20" Spacing="24">
+        <Label Text="Preferences" FontSize="24" FontAttributes="Bold"/>
+
+        <!-- Default Strategy Picker -->
+        <Frame Padding="15" CornerRadius="10" BackgroundColor="{AppThemeBinding Light=#F5F5F5, Dark=#333}">
+            <VerticalStackLayout Spacing="8">
+                <Label Text="Default Strategy" FontSize="16"/>
+                <Picker ItemsSource="{Binding Strategies}"
+                        SelectedItem="{Binding SelectedStrategy, Mode=TwoWay}"/>
+            </VerticalStackLayout>
+        </Frame>
+
+        <Button Text="Save Preferences" Command="{Binding SaveCommand}"/>
+        <Label Text="{Binding StatusMessage}" FontSize="14" TextColor="Green"/>
+    </VerticalStackLayout>
+</ContentPage>

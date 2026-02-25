@@ -29,6 +29,12 @@
             Icon="chart.png"
             ContentTemplate="{DataTemplate views:AnalyticsPage}"
             Route="analytics" />
+
+        <ShellContent
+            Title="Settings"
+            Icon="settings.png"
+            ContentTemplate="{DataTemplate views:SettingsPage}"
+            Route="settings" />
     </TabBar>
 
 </Shell>
