@@ -27,6 +27,7 @@ public class BotController : ControllerBase
         // Strategy Commands
         "expand",
         "all_in",
+        "air_bomb",
         "scout",
 
         // Game Speed Commands

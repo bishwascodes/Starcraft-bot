@@ -193,7 +193,7 @@
                    TextColor="#FFFFFF"
                    Margin="0,5,0,0"/>
             <Grid ColumnDefinitions="*,*" 
-                  RowDefinitions="Auto,Auto,Auto" 
+                  RowDefinitions="Auto,Auto,Auto,Auto" 
                   ColumnSpacing="10" 
                   RowSpacing="10">
                 <Button Text="Attack" 
@@ -248,8 +248,21 @@
                         <behaviors:ButtonPressedBehavior />
                     </Button.Behaviors>
                 </Button>
+                <Button Text="✈️ Air Strike"
+                        Grid.Row="2" Grid.Column="0"
+                        Command="{Binding AirBombCommand}"
+                        BackgroundColor="#1C7ED6"
+                        TextColor="White"
+                        FontSize="14"
+                        FontAttributes="Bold"
+                        CornerRadius="6"
+                        HeightRequest="44">
+                    <Button.Behaviors>
+                        <behaviors:ButtonPressedBehavior />
+                    </Button.Behaviors>
+                </Button>
                 <Button Text="All In"
-                        Grid.Row="2" Grid.ColumnSpan="2"
+                        Grid.Row="2" Grid.Column="1"
                         Command="{Binding AllInCommand}"
                         BackgroundColor="#B94C4C"
                         TextColor="White"

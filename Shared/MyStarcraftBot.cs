@@ -110,6 +110,13 @@ public class MyStarcraftBot : DefaultBWListener
     private bool _underAttackRetreating = false;
     private DateTime _underAttackRetreatStart = DateTime.MinValue;
 
+    // Elite tech buildings / abilities (pro strategy tier)
+    private bool _templarArchivesBuilt = false;
+    private bool _machineShopBuilt = false;
+    private bool _lurkerAspectResearched = false;
+    private bool _psiStormResearched = false;
+    private bool _siegeModeResearched = false;
+
     // Public properties for real-time state
     public int CurrentFrame => _frameCount;
     public bool HasExpanded => _hasExpanded;
@@ -221,6 +228,13 @@ public class MyStarcraftBot : DefaultBWListener
         _proximityAlertActive = false;
         _underAttackRetreating = false;
         _underAttackRetreatStart = DateTime.MinValue;
+
+        // Reset elite tech tracking
+        _templarArchivesBuilt = false;
+        _machineShopBuilt = false;
+        _lurkerAspectResearched = false;
+        _psiStormResearched = false;
+        _siegeModeResearched = false;
 
         // Preserve the strategy set via API
         _strategyUsage.Clear();
@@ -366,6 +380,7 @@ public class MyStarcraftBot : DefaultBWListener
             ManageStrategicBuildings();
             ManageMilitary();
             ManageAirForce();
+            ManageCombatMicro(); // Pro-level unit ability micro
         }
 
         // Manual commands always execute regardless of auto-play mode
@@ -691,6 +706,10 @@ public class MyStarcraftBot : DefaultBWListener
             if (Minerals > 800 && _productionBuildingsBuilt < 6)
                 BuildProductionBuilding();
         }
+
+        // Elite tech: Templar Archives / Machine Shop / Lurker Aspect — unlocks game-changing abilities
+        if (MilitaryCount >= 10)
+            BuildEliteTechBuildings();
 
         // Strategy-based military targets (Feature 2)
         int militaryTarget = CurrentStrategy switch
@@ -1024,6 +1043,18 @@ public class MyStarcraftBot : DefaultBWListener
             case "all_in":
                 Log($"ALL_IN command received! Sending EVERYTHING!");
                 AllInAttack();
+                break;
+
+            case "air_bomb":
+                Log($"AIR BOMB command received! Launching immediate air strike...");
+                var bombUnits = GetAirMilitaryUnits();
+                if (bombUnits.Count > 0)
+                {
+                    LaunchAirBombing(bombUnits);
+                    BotMode = $"Air Strike! ({bombUnits.Count} units)";
+                }
+                else
+                    Log("No air units available — use 'build_air' first to establish air production.");
                 break;
 
             case "scout":
@@ -1371,16 +1402,21 @@ public class MyStarcraftBot : DefaultBWListener
 
         if (visibleEnemies.Count > 0)
         {
-            // Ruthless priority: combat units > workers > production buildings > command centers > everything else
-            // Focus entire army on one target at a time for maximum kill speed
+            // Pro-level target priority: eliminate the units that threaten our army most first.
+            // Siege Tanks in siege mode / Lurkers / High Templars can wipe an army if ignored.
             var target = visibleEnemies
                 .OrderBy(e =>
                 {
-                    if (e.GetUnitType().CanAttack() && !e.GetUnitType().IsBuilding()) return 0;
-                    if (e.GetUnitType().IsWorker()) return 1;
-                    if (e.GetUnitType().CanProduce()) return 2;
-                    if (e.GetUnitType().IsResourceDepot()) return 3;
-                    return 4;
+                    var ut = e.GetUnitType();
+                    if (ut == UnitType.Terran_Siege_Tank_Siege_Mode) return 0; // Enormous splash — kill first
+                    if (ut == UnitType.Zerg_Lurker) return 0;                  // Burrowed line-splash
+                    if (ut == UnitType.Protoss_High_Templar) return 0;         // Storm = instant army wipe
+                    if (ut == UnitType.Terran_Bunker) return 1;               // Protects infantry inside
+                    if (ut.CanAttack() && !ut.IsBuilding()) return 2;          // Standard combat units
+                    if (ut.IsWorker()) return 3;
+                    if (ut.CanProduce()) return 4;
+                    if (ut.IsResourceDepot()) return 5;
+                    return 6;
                 })
                 .ThenBy(e => e.GetHitPoints())
                 .FirstOrDefault();
@@ -1771,6 +1807,10 @@ public class MyStarcraftBot : DefaultBWListener
         // Research continuously through all levels
         if (MilitaryCount >= 4 && Gas >= 50)
             ResearchUpgrades();
+
+        // Research race-specific combat abilities (Psionic Storm, Siege Mode, Lurker Aspect…)
+        if (MilitaryCount >= 6 && Gas >= 100)
+            ResearchAbilities();
     }
 
     private void ResearchUpgrades()
@@ -1994,28 +2034,42 @@ public class MyStarcraftBot : DefaultBWListener
 
         var buildingType = productionBuilding.GetUnitType();
 
-        // Basic production buildings: build basic units
         if (buildingType == UnitType.Protoss_Gateway)
         {
-            // Mix Zealots and Dragoons if we have Cybernetics Core
             var hasCyberCore = _self.GetUnits()
                 .Any(u => u.GetUnitType() == UnitType.Protoss_Cybernetics_Core && u.IsCompleted());
+            var hasTemplarArchives = _self.GetUnits()
+                .Any(u => u.GetUnitType() == UnitType.Protoss_Templar_Archives && u.IsCompleted());
 
-            if (hasCyberCore && MilitaryCount % 3 == 0) // Every 3rd unit is a Dragoon
+            // Pro composition: 2 Zealots (meatshield) + 2 Dragoons (ranged DPS) + 1 High Templar (storm)
+            int slot = MilitaryCount % 5;
+            if (hasTemplarArchives && slot == 4)
+                return UnitType.Protoss_High_Templar;
+            if (hasCyberCore && slot >= 2)
                 return UnitType.Protoss_Dragoon;
             return UnitType.Protoss_Zealot;
         }
         else if (buildingType == UnitType.Terran_Barracks)
         {
+            // Pro bio: 2 Marines + 1 Medic — Medics keep Marines alive, effectively doubling army lifespan
+            var hasAcademy = _self.GetUnits()
+                .Any(u => u.GetUnitType() == UnitType.Terran_Academy && u.IsCompleted());
+            if (hasAcademy && MilitaryCount % 3 == 2)
+                return UnitType.Terran_Medic;
             return UnitType.Terran_Marine;
         }
         else if (buildingType == UnitType.Zerg_Spawning_Pool)
         {
             return UnitType.Zerg_Zergling;
         }
-        // Advanced production buildings: build advanced units
+        // Advanced production buildings
         else if (buildingType == UnitType.Terran_Factory)
         {
+            // Siege Tanks are the best Terran unit — build them as soon as Machine Shop exists
+            var hasMachineShop = _self.GetUnits()
+                .Any(u => u.GetUnitType() == UnitType.Terran_Machine_Shop && u.IsCompleted());
+            if (hasMachineShop)
+                return UnitType.Terran_Siege_Tank_Tank_Mode;
             return UnitType.Terran_Vulture;
         }
         else if (buildingType == UnitType.Zerg_Hydralisk_Den)
@@ -2670,7 +2724,352 @@ public class MyStarcraftBot : DefaultBWListener
         }
     }
 
-    // ── Air Force Management ─────────────────────────────────────────────────
+    // ═══════════════════════════════════════════════════════════════════════
+    // PRO-STRATEGY TIER — Elite tech buildings, abilities, and combat micro
+    // Based on real StarCraft Brood War pro play:
+    //   Terran  — Marine/Medic bio + Siege Tanks + Spider Mines
+    //   Protoss — Zealot/Dragoon + High Templar Psionic Storm + Singularity Charge
+    //   Zerg    — Hydralisk/Lurker burrow + Mutalisk harass
+    // ═══════════════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Active per-unit ability micro: siege tanks, Psionic Storm, Lurker burrow,
+    /// Vulture spider mines, and injured-unit retreat. Runs every 4 frames.
+    /// </summary>
+    private void ManageCombatMicro()
+    {
+        if (Game == null || _self == null) return;
+        if (_frameCount % 4 != 0) return; // throttle to avoid issuing too many commands per second
+
+        foreach (var unit in _self.GetUnits())
+        {
+            var type = unit.GetUnitType();
+
+            // ── Siege Tanks: siege up when enemies enter attack range ─────
+            if (type == UnitType.Terran_Siege_Tank_Tank_Mode && !unit.IsMoving())
+            {
+                var nearEnemies = GetEnemiesNear(unit.GetPosition(), 9 * 32);
+                if (nearEnemies.Count >= 1)
+                    unit.Siege();
+            }
+            else if (type == UnitType.Terran_Siege_Tank_Siege_Mode)
+            {
+                // Unsiege and reposition when there are no targets in range
+                var nearEnemies = GetEnemiesNear(unit.GetPosition(), 12 * 32);
+                if (nearEnemies.Count == 0 && !_isUnderAttack)
+                    unit.Unsiege();
+            }
+
+            // ── Protoss High Templar: cast Psionic Storm on enemy clusters ─
+            else if (type == UnitType.Protoss_High_Templar && unit.GetEnergy() >= 75)
+            {
+                CastPsionicStorm(unit);
+            }
+
+            // ── Zerg Lurker: burrow when near enemies, unburrow to chase ──
+            else if (type == UnitType.Zerg_Lurker && !unit.IsBurrowed() && !unit.IsMoving())
+            {
+                var nearEnemies = GetEnemiesNear(unit.GetPosition(), 7 * 32);
+                if (nearEnemies.Count >= 1)
+                    unit.Burrow();
+            }
+            else if (type == UnitType.Zerg_Lurker && unit.IsBurrowed())
+            {
+                var nearEnemies = GetEnemiesNear(unit.GetPosition(), 8 * 32);
+                if (nearEnemies.Count == 0 && !_isUnderAttack)
+                    unit.Unburrow();
+            }
+
+            // ── Vulture: lay spider mines at choke point when idle ────────
+            else if (type == UnitType.Terran_Vulture && unit.IsIdle() &&
+                     !_waveInProgress && !_isUnderAttack)
+            {
+                if (unit.GetSpiderMineCount() > 0)
+                    unit.UseTech(TechType.Spider_Mines, unit.GetPosition());
+            }
+
+            // ── Injured unit micro: pull back units below 20% HP ──────────
+            if (type.CanAttack() && !type.IsBuilding() && !type.IsWorker() &&
+                unit.GetHitPoints() < type.MaxHitPoints() * 0.2 && !_isUnderAttack && !unit.IsMoving())
+            {
+                var basePos = new Position(_self.GetStartLocation().X * 32, _self.GetStartLocation().Y * 32);
+                unit.Move(basePos);
+            }
+        }
+
+        // ── Zerg: morph idle Hydralisks into Lurkers once aspect researched ─
+        if (_race == Race.Zerg)
+            MorphHydrasToLurkers();
+    }
+
+    /// <summary>
+    /// Find the largest cluster of enemy units within storm range and cast Psionic Storm on it.
+    /// Only fires when 3+ enemies are in the splash radius (cost-effective threshold).
+    /// </summary>
+    private void CastPsionicStorm(Unit templar)
+    {
+        if (Game == null || _self == null) return;
+
+        var allEnemies = Game.GetAllUnits()
+            .Where(u => u.GetPlayer().IsEnemy(_self) && !u.GetUnitType().IsBuilding())
+            .ToList();
+
+        Position? bestTarget = null;
+        int bestCount = 0;
+
+        foreach (var enemy in allEnemies)
+        {
+            if (templar.GetDistance(enemy) > 9 * 32) continue; // cast range
+
+            // Count enemies within storm splash radius (~1.5 tiles)
+            int count = allEnemies.Count(e => e.GetPosition().GetDistance(enemy.GetPosition()) < 48);
+            if (count > bestCount)
+            {
+                bestCount = count;
+                bestTarget = enemy.GetPosition();
+            }
+        }
+
+        if (bestTarget.HasValue && bestCount >= 3)
+        {
+            templar.UseTech(TechType.Psionic_Storm, bestTarget.Value);
+            Log($"⚡ Psionic Storm on {bestCount} enemies at {bestTarget}!");
+        }
+    }
+
+    /// <summary>
+    /// Morph idle Hydralisks into Lurkers once Lurker Aspect is researched.
+    /// Keeps a 50/50 Hydra/Lurker split — Lurkers for terrain control, Hydras for mobile ranged fire.
+    /// </summary>
+    private void MorphHydrasToLurkers()
+    {
+        if (Game == null || _self == null) return;
+        if (!_self.HasResearched(TechType.Lurker_Aspect)) return;
+        _lurkerAspectResearched = true;
+
+        var lurkerCount = _self.GetUnits().Count(u => u.GetUnitType() == UnitType.Zerg_Lurker);
+        var idleHydras = _self.GetUnits()
+            .Where(u => u.GetUnitType() == UnitType.Zerg_Hydralisk && u.IsCompleted() && u.IsIdle())
+            .ToList();
+
+        // Morph one at a time, targeting a 50/50 split, only when not under attack
+        if (!_isUnderAttack && idleHydras.Count >= 2 &&
+            lurkerCount < idleHydras.Count &&
+            CanAfford(UnitType.Zerg_Lurker))
+        {
+            idleHydras[0].Morph(UnitType.Zerg_Lurker);
+            Log($"Morphing Hydralisk → Lurker (Lurkers: {lurkerCount + 1})");
+        }
+    }
+
+    /// <summary>
+    /// Returns all enemy mobile units within the given pixel range of a position.
+    /// </summary>
+    private List<Unit> GetEnemiesNear(Position position, int pixelRange)
+    {
+        if (Game == null || _self == null) return new List<Unit>();
+        return Game.GetAllUnits()
+            .Where(u => u.GetPlayer().IsEnemy(_self) &&
+                       !u.GetUnitType().IsBuilding() &&
+                       u.GetPosition().GetDistance(position) < pixelRange)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Returns the first idle or mineral-gathering worker, used by elite tech build methods.
+    /// </summary>
+    private Unit? GetIdleWorker()
+    {
+        return _self?.GetUnits()
+            .Where(u => u.GetUnitType().IsWorker() && (u.IsIdle() || u.IsGatheringMinerals()))
+            .FirstOrDefault();
+    }
+
+    // ── Elite tech buildings ─────────────────────────────────────────────
+
+    /// <summary>
+    /// Builds the race-specific tier-2 tech buildings that unlock game-changing units and abilities.
+    /// </summary>
+    private void BuildEliteTechBuildings()
+    {
+        if (Game == null || _self == null) return;
+
+        switch (_race)
+        {
+            case Race.Protoss: BuildProtossEliteTech(); break;
+            case Race.Terran:  BuildTerranEliteTech();  break;
+            case Race.Zerg:    BuildZergEliteTech();    break;
+        }
+    }
+
+    private void BuildProtossEliteTech()
+    {
+        if (Game == null || _self == null) return;
+
+        // Step 1: Citadel of Adun — enables Zealot leg speed (prerequisite for Templar Archives)
+        bool hasCyberCore = _self.GetUnits().Any(u => u.GetUnitType() == UnitType.Protoss_Cybernetics_Core && u.IsCompleted());
+        if (!hasCyberCore) return;
+
+        bool hasCitadel = _self.GetUnits().Any(u => u.GetUnitType() == UnitType.Protoss_Citadel_of_Adun);
+        if (!hasCitadel && CanAfford(UnitType.Protoss_Citadel_of_Adun))
+        {
+            var builder = GetIdleWorker();
+            if (builder != null)
+            {
+                var tile = BuildLocation.Get(Game, UnitType.Protoss_Citadel_of_Adun, _self.GetStartLocation(), 64, 2);
+                if (tile != null && tile.IsValid(Game))
+                {
+                    builder.Build(UnitType.Protoss_Citadel_of_Adun, tile);
+                    Log("Building Citadel of Adun — enables Zealot leg speed + path to Templar Archives!");
+                }
+            }
+            return;
+        }
+
+        // Step 2: Templar Archives — enables High Templar (Psionic Storm, 100 AOE damage)
+        bool citadelDone = _self.GetUnits().Any(u => u.GetUnitType() == UnitType.Protoss_Citadel_of_Adun && u.IsCompleted());
+        if (!citadelDone) return;
+
+        if (!_templarArchivesBuilt && !_self.GetUnits().Any(u => u.GetUnitType() == UnitType.Protoss_Templar_Archives) &&
+            CanAfford(UnitType.Protoss_Templar_Archives))
+        {
+            var builder = GetIdleWorker();
+            if (builder != null)
+            {
+                var tile = BuildLocation.Get(Game, UnitType.Protoss_Templar_Archives, _self.GetStartLocation(), 64, 2);
+                if (tile != null && tile.IsValid(Game))
+                {
+                    builder.Build(UnitType.Protoss_Templar_Archives, tile);
+                    _templarArchivesBuilt = true;
+                    Log("Building Templar Archives — High Templars and Psionic Storm unlocked!");
+                }
+            }
+        }
+        else if (_self.GetUnits().Any(u => u.GetUnitType() == UnitType.Protoss_Templar_Archives))
+        {
+            _templarArchivesBuilt = true;
+        }
+    }
+
+    private void BuildTerranEliteTech()
+    {
+        if (Game == null || _self == null) return;
+
+        // Machine Shop add-on on Factory — enables Siege Tanks and Siege Mode research
+        var factory = _self.GetUnits()
+            .FirstOrDefault(u => u.GetUnitType() == UnitType.Terran_Factory &&
+                                 u.IsCompleted() && !u.IsConstructing());
+        if (factory == null) return;
+
+        bool hasMachineShop = _self.GetUnits().Any(u => u.GetUnitType() == UnitType.Terran_Machine_Shop);
+        if (hasMachineShop)
+        {
+            _machineShopBuilt = true;
+            return;
+        }
+
+        if (!_machineShopBuilt && Minerals >= 50 && Gas >= 50)
+        {
+            factory.BuildAddon(UnitType.Terran_Machine_Shop);
+            _machineShopBuilt = true;
+            Log("Building Machine Shop on Factory — Siege Tanks and Siege Mode now available!");
+        }
+    }
+
+    private void BuildZergEliteTech()
+    {
+        if (Game == null || _self == null) return;
+
+        // Research Lurker Aspect at Hydralisk Den — morphs Hydralisks into burrowed Lurkers
+        if (_lurkerAspectResearched) return;
+        if (_self.HasResearched(TechType.Lurker_Aspect)) { _lurkerAspectResearched = true; return; }
+
+        var hydraDen = _self.GetUnits()
+            .FirstOrDefault(u => u.GetUnitType() == UnitType.Zerg_Hydralisk_Den && u.IsCompleted() && !u.IsResearching());
+
+        if (hydraDen != null && Minerals >= 200 && Gas >= 150)
+        {
+            hydraDen.Research(TechType.Lurker_Aspect);
+            _lurkerAspectResearched = true;
+            Log("Researching Lurker Aspect — Hydralisks can now morph into devastating burrowed Lurkers!");
+        }
+    }
+
+    // ── Ability research ─────────────────────────────────────────────────
+
+    /// <summary>
+    /// Research race-specific combat abilities that separate pro play from baseline:
+    ///   Protoss — Singularity Charge (Dragoon range ×2), Leg Enhancements (Zealot speed), Psionic Storm
+    ///   Terran  — Tank Siege Mode (70 splash damage fortress)
+    /// </summary>
+    private void ResearchAbilities()
+    {
+        if (Game == null || _self == null) return;
+
+        if (_race == Race.Protoss)
+        {
+            // Singularity Charge: doubles Dragoon attack range — the single biggest Protoss DPS upgrade
+            var cyberCore = _self.GetUnits()
+                .FirstOrDefault(u => u.GetUnitType() == UnitType.Protoss_Cybernetics_Core &&
+                                     u.IsCompleted() && !u.IsUpgrading() && !u.IsResearching());
+            if (cyberCore != null && _self.GetUpgradeLevel(UpgradeType.Singularity_Charge) == 0 &&
+                Minerals >= 150 && Gas >= 150)
+            {
+                cyberCore.Upgrade(UpgradeType.Singularity_Charge);
+                Log("🎯 Researching Singularity Charge — Dragoon range doubled (the #1 Protoss upgrade)!");
+            }
+
+            // Leg Enhancements: Zealots run at full speed — essential for closing distance on ranged units
+            var citadel = _self.GetUnits()
+                .FirstOrDefault(u => u.GetUnitType() == UnitType.Protoss_Citadel_of_Adun &&
+                                     u.IsCompleted() && !u.IsUpgrading() && !u.IsResearching());
+            if (citadel != null && _self.GetUpgradeLevel(UpgradeType.Leg_Enhancements) == 0 &&
+                Minerals >= 150 && Gas >= 150)
+            {
+                citadel.Upgrade(UpgradeType.Leg_Enhancements);
+                Log("⚡ Researching Leg Enhancements — Zealots now close the gap instantly!");
+            }
+
+            // Psionic Storm: 112 total damage to all units in the area — one cast can wipe a bio army
+            if (!_psiStormResearched)
+            {
+                var archives = _self.GetUnits()
+                    .FirstOrDefault(u => u.GetUnitType() == UnitType.Protoss_Templar_Archives &&
+                                         u.IsCompleted() && !u.IsResearching());
+                if (archives != null && Minerals >= 200 && Gas >= 200)
+                {
+                    archives.Research(TechType.Psionic_Storm);
+                    _psiStormResearched = true;
+                    Log("⚡ Researching Psionic Storm — instant army-wipe ability unlocked!");
+                }
+                else if (_self.HasResearched(TechType.Psionic_Storm))
+                {
+                    _psiStormResearched = true;
+                }
+            }
+        }
+        else if (_race == Race.Terran)
+        {
+            // Tank Siege Mode: transforms tanks into 70-splash-damage stationary artillery
+            if (!_siegeModeResearched)
+            {
+                var machineShop = _self.GetUnits()
+                    .FirstOrDefault(u => u.GetUnitType() == UnitType.Terran_Machine_Shop &&
+                                         u.IsCompleted() && !u.IsResearching());
+                if (machineShop != null && !_self.HasResearched(TechType.Tank_Siege_Mode) &&
+                    Minerals >= 150 && Gas >= 150)
+                {
+                    machineShop.Research(TechType.Tank_Siege_Mode);
+                    _siegeModeResearched = true;
+                    Log("🚀 Researching Tank Siege Mode — Siege Tanks become unstoppable fortresses!");
+                }
+                else if (_self.HasResearched(TechType.Tank_Siege_Mode))
+                {
+                    _siegeModeResearched = true;
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// Build air production buildings and manage air units for bombing runs.

@@ -37,6 +37,7 @@ public class BotDashboardViewModel : INotifyPropertyChanged
 
         // Strategy Commands
         AllInCommand = new Command(async () => await SendCommandAsync("all_in"), () => InGame);
+        AirBombCommand = new Command(async () => await SendCommandAsync("air_bomb"), () => InGame);
         ScoutCommand = new Command(async () => await SendCommandAsync("scout"), () => InGame);
 
         // Speed Commands
@@ -104,6 +105,7 @@ public class BotDashboardViewModel : INotifyPropertyChanged
                 ((Command)BuildDefenseCommand).ChangeCanExecute();
                 ((Command)BuildAirCommand).ChangeCanExecute();
                 ((Command)AllInCommand).ChangeCanExecute();
+                ((Command)AirBombCommand).ChangeCanExecute();
                 ((Command)ScoutCommand).ChangeCanExecute();
                 ((Command)SpeedFastestCommand).ChangeCanExecute();
                 ((Command)SpeedFastCommand).ChangeCanExecute();
@@ -273,6 +275,7 @@ public class BotDashboardViewModel : INotifyPropertyChanged
 
     // Strategy Commands
     public ICommand AllInCommand { get; }
+    public ICommand AirBombCommand { get; }
     public ICommand ScoutCommand { get; }
 
     // Speed Commands
