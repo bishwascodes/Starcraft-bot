@@ -85,6 +85,16 @@ public class MyStarcraftBot : DefaultBWListener
     // Tech Progression Tracking (Feature: Tech Progression)
     private readonly List<string> _completedUpgrades = new();
 
+    // Escalating attack system
+    private int _wavesFailed = 0;
+    private int _nextWaveMinimum = 0;  // 1.5x of last defeated wave — next wave can never be smaller
+    private bool _rallyingForSwarm = false;
+    private DateTime _rallyStartTime = DateTime.MinValue;
+
+    // Tech infrastructure
+    private bool _gasRefineryBuilt = false;
+    private bool _academyBuilt = false;
+
     // Public properties for real-time state
     public int CurrentFrame => _frameCount;
     public bool HasExpanded => _hasExpanded;
@@ -183,8 +193,13 @@ public class MyStarcraftBot : DefaultBWListener
 
         // Reset tech tracking
         _completedUpgrades.Clear();
+        _wavesFailed = 0;
+        _nextWaveMinimum = 0;
+        _rallyingForSwarm = false;
+        _gasRefineryBuilt = false;
+        _academyBuilt = false;
 
-        // Preserve the strategy set via API; only fall back to Balanced if none was set
+        // Preserve the strategy set via API
         _strategyUsage.Clear();
         _strategyUsage[CurrentStrategy] = 1;
         _lastStrategy = CurrentStrategy;
@@ -323,6 +338,7 @@ public class MyStarcraftBot : DefaultBWListener
         ManageUpgrades();
         ManageDefensiveStructures();
         ManageArmy();
+        ManageStrategicBuildings();
         ManageMilitary(); // Control military units
         ExecuteCommand();
 
@@ -537,11 +553,11 @@ public class MyStarcraftBot : DefaultBWListener
             BuildAdvancedProductionBuilding();
         }
 
-        // Build additional production if minerals > 600
-        if (Minerals > 600 && _productionBuildingsBuilt < 3)
-        {
+        // Build additional production buildings aggressively to pump out army faster
+        if (Minerals > 400 && _productionBuildingsBuilt < 4)
             BuildProductionBuilding();
-        }
+        if (Minerals > 800 && _productionBuildingsBuilt < 6)
+            BuildProductionBuilding();
 
         // Strategy-based military targets (Feature 2)
         int militaryTarget = CurrentStrategy switch
@@ -583,89 +599,101 @@ public class MyStarcraftBot : DefaultBWListener
         if (Game == null || _self == null) return;
 
         var military = _self.GetUnits()
-            .Where(u => u.GetUnitType().CanAttack() && 
-                       !u.GetUnitType().IsWorker() && 
+            .Where(u => u.GetUnitType().CanAttack() &&
+                       !u.GetUnitType().IsWorker() &&
                        !u.GetUnitType().IsBuilding())
             .ToList();
 
+        if (military.Count == 0) return;
+
         // Priority 1: Defense overrides everything
         if (_isUnderAttack)
-        {
             return; // AggressiveDefense handles everything
-        }
 
-        // Priority 2: Check wave completion
-        CheckWaveCompletion();
+        // Priority 2: Proximity swarm — if ANY enemy is near ANY of our units, ALL units swarm together
+        var allEnemyUnits = Game.GetAllUnits()
+            .Where(e => e.GetPlayer().IsEnemy(_self) && !e.GetUnitType().IsBuilding())
+            .ToList();
 
-        // Priority 3: Launch attack wave if threshold reached
-        // If retreating, only allow new attack after army is rebuilt
-        if (_retreating)
+        var nearbyEnemy = allEnemyUnits
+            .Where(e => military.Any(u => u.GetPosition().GetDistance(e.GetPosition()) < 20 * 32))
+            .OrderBy(e => e.GetHitPoints())
+            .FirstOrDefault();
+
+        if (nearbyEnemy != null)
         {
-            // Wait until army is rebuilt to threshold before allowing new attack
-            if (MilitaryCount >= GetAttackThreshold())
-            {
-                Log($"Army rebuilt after retreat. Ready to attack again.");
-                _retreating = false;
-            }
-            else
-            {
-                // Keep rallying at base
-                var baseLocation = _self.GetStartLocation();
-                var rallyPoint = new Position(baseLocation.X * 32 + 128, baseLocation.Y * 32 + 128);
-                foreach (var unit in military)
-                {
-                    if (unit.IsIdle())
-                        unit.Attack(rallyPoint);
-                }
-                return;
-            }
-        }
-        if (!_waveInProgress && ShouldLaunchAttackWave())
-        {
-            LaunchAttackWave();
+            foreach (var unit in military)
+                if (unit.IsIdle() || unit.GetPosition().GetDistance(nearbyEnemy.GetPosition()) > 10 * 32)
+                    unit.Attack(nearbyEnemy);
+            BotMode = "Swarming Nearby Enemy";
             return;
         }
 
-        // Priority 4: Rally all military units to base until at least 8 units
-        if (MilitaryCount < 8)
+        // Priority 3: Check wave completion
+        CheckWaveCompletion();
+
+        // Priority 4: Handle retreating — hold as defenders until threshold is rebuilt
+        if (_retreating)
         {
-            var baseLocation = _self.GetStartLocation();
-            var rallyPoint = new Position(baseLocation.X * 32 + 128, baseLocation.Y * 32 + 128);
-            foreach (var unit in military)
+            if (MilitaryCount >= GetAttackThreshold())
             {
-                if (unit.IsIdle())
-                {
-                    unit.Move(rallyPoint);
-                }
+                Log($"Army rebuilt to {MilitaryCount} units (threshold: {GetAttackThreshold()}). Initiating new swarm!");
+                _retreating = false;
+                _rallyingForSwarm = false;
+            }
+            else
+            {
+                HoldDefensivePosition(military);
+                return;
             }
         }
-        // Otherwise, keep military near base if rebuilding
-        else if (_waveInProgress || MilitaryCount < GetAttackThreshold())
+
+        // Priority 5: Rally phase — group all forces before unleashing the swarm
+        if (_rallyingForSwarm)
         {
-            var baseLocation = _self.GetStartLocation();
-            var rallyPoint = new Position(baseLocation.X * 32 + 128, baseLocation.Y * 32 + 128);
-            foreach (var unit in military)
-            {
-                if (unit.IsIdle())
-                {
-                    unit.Move(rallyPoint);
-                }
-            }
+            ExecuteRallyPhase(military);
+            return;
         }
+
+        // Priority 6: Launch attack wave when threshold is met
+        if (!_waveInProgress && MilitaryCount >= GetAttackThreshold())
+        {
+            Log($"Attack threshold reached ({MilitaryCount}/{GetAttackThreshold()})! Rallying for swarm...");
+            _rallyingForSwarm = true;
+            _rallyStartTime = DateTime.UtcNow;
+            ExecuteRallyPhase(military);
+            return;
+        }
+
+        // Priority 7: During active wave — keep units that are already fighting in battle;
+        //             newly-trained idle units hold at base so they don't trickle in as small doomed groups
+        if (_waveInProgress)
+        {
+            var idleUnits = military.Where(u => u.IsIdle()).ToList();
+            if (idleUnits.Any())
+                HoldDefensivePosition(idleUnits);
+            return;
+        }
+
+        // Priority 8: Defender stance — hold near base, auto-attack anything that approaches
+        HoldDefensivePosition(military);
     }
 
     /// <summary>
-    /// Get attack threshold based on current strategy
+    /// Get attack threshold — never smaller than 1.5× the last wave that was defeated
     /// </summary>
     private int GetAttackThreshold()
     {
-        return CurrentStrategy switch
+        int baseThreshold = CurrentStrategy switch
         {
-            BotStrategy.Aggressive => 12,   // Quick waves
-            BotStrategy.Economic => 20,      // Larger waves
-            BotStrategy.Defensive => 25,     // Very large waves
-            _ => 18                          // Balanced
+            BotStrategy.Aggressive => 12,
+            BotStrategy.Economic => 20,
+            BotStrategy.Defensive => 25,
+            _ => 15
         };
+
+        // Always require at least 1.5× the size of the last wave that suffered heavy losses
+        return Math.Max(baseThreshold, _nextWaveMinimum);
     }
 
     /// <summary>
@@ -680,26 +708,14 @@ public class MyStarcraftBot : DefaultBWListener
     }
 
     /// <summary>
-    /// Launch a coordinated attack wave
+    /// Launch a coordinated attack wave — initiates rally phase to group forces before swarming
     /// </summary>
     private void LaunchAttackWave()
     {
         if (Game == null || _self == null) return;
-
-        _attackWaveNumber++;
-        _currentWaveUnits = MilitaryCount;
-        _waveInProgress = true;
-        _lastWaveTime = DateTime.UtcNow;
-
-        Log($"🌊 LAUNCHING ATTACK WAVE #{_attackWaveNumber} with {_currentWaveUnits} units (Strategy: {CurrentStrategy}, Threshold: {GetAttackThreshold()})");
-
-        // Log as GameEvent
-        LogAttackWaveEvent(_attackWaveNumber, _currentWaveUnits);
-
-        // Execute the attack
-        AttackEnemy();
-
-        BotMode = $"Wave {_attackWaveNumber} Attacking";
+        _rallyingForSwarm = true;
+        _rallyStartTime = DateTime.UtcNow;
+        Log($"Attack wave commanded — rallying {MilitaryCount} units before swarm...");
     }
 
     /// <summary>
@@ -709,30 +725,37 @@ public class MyStarcraftBot : DefaultBWListener
     {
         if (!_waveInProgress) return;
 
-        // If more than 70% of army is lost, retreat
+        // If more than 70% of army is lost, retreat and escalate the next wave threshold
         if (!_retreating && _currentWaveUnits > 0 && MilitaryCount < (_currentWaveUnits * 0.3))
         {
-            Log($"⚠️ Retreating! Lost more than 70% of army in wave #{_attackWaveNumber}. ({MilitaryCount}/{_currentWaveUnits} left)");
+            _wavesFailed++;
+            _nextWaveMinimum = Math.Min(40, (int)Math.Ceiling(_currentWaveUnits * 1.5));
+            Log($"⚠️ Retreating! Lost more than 70% of army in wave #{_attackWaveNumber}. ({MilitaryCount}/{_currentWaveUnits} left) — Next swarm requires at least {GetAttackThreshold()} units.");
             RetreatToBase();
             _retreating = true;
             _lastRetreatTime = DateTime.UtcNow;
             _waveInProgress = false;
             _currentWaveUnits = 0;
             _attackEventLogged = false;
+            _rallyingForSwarm = false;
             BotMode = "Retreating to Base";
             return;
         }
 
         // Wave completes when military drops below half the wave size or 30 seconds have passed
-        bool waveComplete = MilitaryCount < (_currentWaveUnits / 2) || 
+        bool waveComplete = MilitaryCount < (_currentWaveUnits / 2) ||
                             (DateTime.UtcNow - _lastWaveTime).TotalSeconds > 30;
 
         if (waveComplete)
         {
-            Log($"✅ Wave #{_attackWaveNumber} completed. Rebuilding army... (Current: {MilitaryCount}, Target: {GetAttackThreshold()})");
+            // If the wave ended with significant losses (>30%), scale up the next required wave
+            if (_currentWaveUnits > 0 && MilitaryCount < _currentWaveUnits * 0.7)
+                _nextWaveMinimum = Math.Min(40, (int)Math.Ceiling(_currentWaveUnits * 1.5));
+
+            Log($"✅ Wave #{_attackWaveNumber} completed. Rebuilding army... (Current: {MilitaryCount}, Next threshold: {GetAttackThreshold()})");
             _waveInProgress = false;
             _currentWaveUnits = 0;
-            _attackEventLogged = false; // Allow next wave to log
+            _attackEventLogged = false;
             BotMode = "Rebuilding Army";
         }
     }
@@ -1121,8 +1144,8 @@ public class MyStarcraftBot : DefaultBWListener
         BotMode = "Attacking";
 
         var military = _self.GetUnits()
-            .Where(u => u.GetUnitType().CanAttack() && 
-                       !u.GetUnitType().IsWorker() && 
+            .Where(u => u.GetUnitType().CanAttack() &&
+                       !u.GetUnitType().IsWorker() &&
                        !u.GetUnitType().IsBuilding())
             .ToList();
 
@@ -1132,7 +1155,6 @@ public class MyStarcraftBot : DefaultBWListener
             return;
         }
 
-        // Log attack event only once per attack wave
         if (!_attackEventLogged)
         {
             LogAttackEvent(military.Count);
@@ -1140,42 +1162,53 @@ public class MyStarcraftBot : DefaultBWListener
             HasSentAttack = true;
         }
 
-        // Get all visible enemy units/buildings
         var visibleEnemies = Game.GetAllUnits()
             .Where(u => u.GetPlayer().IsEnemy(_self) && u.IsVisible())
             .ToList();
 
         if (visibleEnemies.Count > 0)
         {
-            Log($"Coordinated attack: {military.Count} units engaging {visibleEnemies.Count} visible enemies!");
-            foreach (var unit in military)
-            {
-                // Find closest visible enemy for each unit
-                var closest = visibleEnemies
-                    .OrderBy(e => unit.GetDistance(e))
-                    .FirstOrDefault();
-                if (closest != null)
+            // Ruthless priority: combat units > workers > production buildings > command centers > everything else
+            // Focus entire army on one target at a time for maximum kill speed
+            var target = visibleEnemies
+                .OrderBy(e =>
                 {
-                    unit.Attack(closest);
-                }
+                    if (e.GetUnitType().CanAttack() && !e.GetUnitType().IsBuilding()) return 0;
+                    if (e.GetUnitType().IsWorker()) return 1;
+                    if (e.GetUnitType().CanProduce()) return 2;
+                    if (e.GetUnitType().IsResourceDepot()) return 3;
+                    return 4;
+                })
+                .ThenBy(e => e.GetHitPoints())
+                .FirstOrDefault();
+
+            if (target != null)
+            {
+                Log($"Swarm targeting: {target.GetUnitType()} HP:{target.GetHitPoints()} ({visibleEnemies.Count} visible enemies total)");
+                foreach (var unit in military)
+                    unit.Attack(target);
             }
         }
         else
         {
-            // No visible enemies, attack-move to enemy base
-            var enemyStartLocations = Game.GetStartLocations()
-                .Where(loc => loc != _self.GetStartLocation())
-                .ToList();
-
-            if (enemyStartLocations.Count > 0)
+            // No visible enemies — attack-move to known enemy base or predicted start location
+            TilePosition? knownLocation = EnemyBaseLocation;
+            if (!knownLocation.HasValue)
             {
-                var targetLocation = enemyStartLocations.First();
-                var position = new Position(targetLocation.X * 32, targetLocation.Y * 32);
-                Log($"Attack-moving {military.Count} units to enemy base: {position}");
+                var enemyStart = Game.GetStartLocations()
+                    .Where(loc => loc != _self.GetStartLocation())
+                    .OrderBy(loc => loc.GetDistance(_self.GetStartLocation()))
+                    .FirstOrDefault();
+                if (enemyStart.IsValid(Game))
+                    knownLocation = enemyStart;
+            }
+
+            if (knownLocation.HasValue)
+            {
+                var position = new Position(knownLocation.Value.X * 32, knownLocation.Value.Y * 32);
+                Log($"Swarm attack-moving {military.Count} units to {position}");
                 foreach (var unit in military)
-                {
-                    unit.Attack(position); // attack-move
-                }
+                    unit.Attack(position); // attack-move engages all enemies en route
             }
         }
     }
@@ -1501,29 +1534,35 @@ public class MyStarcraftBot : DefaultBWListener
         Log($"Building expansion {expansionType.Value} at {_expansionLocation}");
         LogExpansionEvent();
     }
-    // Researches at least 2 upgrades for military units to increase combat effectiveness
+    // Full tech progression: gas infrastructure, upgrade buildings, and all upgrade levels 1→2→3
     private void ManageUpgrades()
     {
         if (Game == null || _self == null) return;
 
-        // Research upgrades whenever possible and resources allow
-        if (MilitaryCount >= 8 && Minerals >= 100 && Gas >= 100)
-        {
-            ResearchUpgrades();
-        }
+        // Build gas refinery early for tech access
+        if (WorkerCount >= 10)
+            BuildGasRefinery();
 
-        // If minerals > 500 and gas > 200, queue upgrades
-        if (Minerals > 500 && Gas > 200)
-        {
+        // Assign workers to gas once refinery is up
+        AssignWorkersToGas();
+
+        // Build upgrade building for weapons/armor research
+        if (WorkerCount >= 10 && MilitaryCount >= 4)
+            EnsureUpgradeBuildingBuilt();
+
+        // Build tech lab for race-specific combat abilities
+        if (MilitaryCount >= 8 && Gas >= 50)
+            BuildTechLab();
+
+        // Research continuously through all levels
+        if (MilitaryCount >= 4 && Gas >= 50)
             ResearchUpgrades();
-        }
     }
 
     private void ResearchUpgrades()
     {
-        if (Game == null || _self == null || _upgradesResearched >= 2) return;
+        if (Game == null || _self == null) return;
 
-        // Find appropriate upgrade building
         UnitType? upgradeBuilding = _race switch
         {
             Race.Protoss => UnitType.Protoss_Forge,
@@ -1534,90 +1573,52 @@ public class MyStarcraftBot : DefaultBWListener
 
         if (upgradeBuilding == null) return;
 
-        // Check if we have the upgrade building
         var upgradeStructure = _self.GetUnits()
             .FirstOrDefault(u => u.GetUnitType() == upgradeBuilding.Value && u.IsCompleted());
 
-        // Build upgrade building if we don't have one
-        if (upgradeStructure == null)
+        if (upgradeStructure == null || upgradeStructure.IsUpgrading() || upgradeStructure.IsResearching()) return;
+
+        var weaponUpgrade = _race switch
         {
-            var existingConstruction = _self.GetUnits()
-                .Any(u => u.GetUnitType() == upgradeBuilding.Value && !u.IsCompleted());
+            Race.Protoss => UpgradeType.Protoss_Ground_Weapons,
+            Race.Terran => UpgradeType.Terran_Infantry_Weapons,
+            Race.Zerg => UpgradeType.Zerg_Melee_Attacks,
+            _ => UpgradeType.None
+        };
 
-            if (!existingConstruction && CanAfford(upgradeBuilding.Value))
-            {
-                var builder = _self.GetUnits()
-                    .Where(u => u.GetUnitType().IsWorker() && (u.IsIdle() || u.IsGatheringMinerals()))
-                    .FirstOrDefault();
+        var armorUpgrade = _race switch
+        {
+            Race.Protoss => UpgradeType.Protoss_Ground_Armor,
+            Race.Terran => UpgradeType.Terran_Infantry_Armor,
+            Race.Zerg => UpgradeType.Zerg_Carapace,
+            _ => UpgradeType.None
+        };
 
-                if (builder != null)
-                {
-                    var buildLocation = _self.GetStartLocation();
-                    TilePosition targetTile;
+        if (weaponUpgrade == UpgradeType.None) return;
 
-                    if (_race == Race.Protoss)
-                    {
-                        targetTile = BuildLocation.Get(Game, upgradeBuilding.Value, buildLocation, 64, 2);
-                    }
-                    else
-                    {
-                        targetTile = Game.GetBuildLocation(upgradeBuilding.Value, buildLocation, 64, upgradeBuilding.Value.RequiresCreep());
-                    }
+        int weaponLevel = _self.GetUpgradeLevel(weaponUpgrade);
+        int armorLevel = _self.GetUpgradeLevel(armorUpgrade);
 
-                    if (targetTile != null && targetTile.IsValid(Game))
-                    {
-                        builder.Build(upgradeBuilding.Value, targetTile);
-                        Log($"Building {upgradeBuilding.Value} for upgrades");
-                    }
-                }
-            }
-            return;
+        // Research weapons to level 3 first, then armor to level 3
+        UpgradeType toResearch = UpgradeType.None;
+        if (weaponLevel < 3)
+            toResearch = weaponUpgrade;
+        else if (armorLevel < 3)
+            toResearch = armorUpgrade;
+
+        if (toResearch == UpgradeType.None) return;
+
+        int currentLevel = toResearch == weaponUpgrade ? weaponLevel : armorLevel;
+        if (Minerals >= toResearch.MineralPrice() && Gas >= toResearch.GasPrice())
+        {
+            upgradeStructure.Upgrade(toResearch);
+            _upgradesResearched++;
+            Log($"🔬 Researching {toResearch} Level {currentLevel + 1}/3");
         }
 
-        // Research upgrades
-        if (!upgradeStructure.IsUpgrading() && !upgradeStructure.IsResearching())
-        {
-            if (_upgradesResearched == 0)
-            {
-                // First upgrade: Weapon upgrade
-                UpgradeType weaponUpgrade = _race switch
-                {
-                    Race.Protoss => UpgradeType.Protoss_Ground_Weapons,
-                    Race.Terran => UpgradeType.Terran_Infantry_Weapons,
-                    Race.Zerg => UpgradeType.Zerg_Melee_Attacks,
-                    _ => UpgradeType.None
-                };
-
-                if (weaponUpgrade != UpgradeType.None && 
-                    Minerals >= weaponUpgrade.MineralPrice() && 
-                    Gas >= weaponUpgrade.GasPrice())
-                {
-                    upgradeStructure.Upgrade(weaponUpgrade);
-                    _upgradesResearched++;
-                    Log($"Researching {weaponUpgrade} (Upgrade {_upgradesResearched}/2) - will log when complete");
-                }
-            }
-            else if (_upgradesResearched == 1)
-            {
-                // Second upgrade: Armor upgrade
-                UpgradeType armorUpgrade = _race switch
-                {
-                    Race.Protoss => UpgradeType.Protoss_Ground_Armor,
-                    Race.Terran => UpgradeType.Terran_Infantry_Armor,
-                    Race.Zerg => UpgradeType.Zerg_Carapace,
-                    _ => UpgradeType.None
-                };
-
-                if (armorUpgrade != UpgradeType.None && 
-                    Minerals >= armorUpgrade.MineralPrice() && 
-                    Gas >= armorUpgrade.GasPrice())
-                {
-                    upgradeStructure.Upgrade(armorUpgrade);
-                    _upgradesResearched++;
-                    Log($"Researching {armorUpgrade} (Upgrade {_upgradesResearched}/2) - will log when complete");
-                }
-            }
-        }
+        // Also research Stim Packs if Terran Academy is available
+        if (_race == Race.Terran)
+            ResearchTerranAbilities();
     }
 
     private void ManageDefensiveStructures()
@@ -2159,6 +2160,288 @@ public class MyStarcraftBot : DefaultBWListener
     public override void OnUnitRenegade(Unit unit) { }
     public override void OnSaveGame(string gameName) { }
     public override void OnUnitDiscover(Unit unit) { }
+
+    /// <summary>
+    /// Hold defensive position near base — units attack-move to a choke point so they auto-engage intruders
+    /// </summary>
+    private void HoldDefensivePosition(List<Unit> military)
+    {
+        if (Game == null || _self == null) return;
+        var baseLocation = _self.GetStartLocation();
+        var defensePoint = new Position(baseLocation.X * 32 + 192, baseLocation.Y * 32 + 128);
+        BotMode = $"Defending Base ({military.Count} units)";
+        foreach (var unit in military)
+        {
+            if (unit.IsIdle())
+                unit.Attack(defensePoint); // attack-move so they auto-engage any approaching threat
+        }
+    }
+
+    /// <summary>
+    /// Rally all units to a central point before unleashing a coordinated swarm attack
+    /// </summary>
+    private void ExecuteRallyPhase(List<Unit> military)
+    {
+        if (Game == null || _self == null) return;
+
+        var baseLocation = _self.GetStartLocation();
+        var rallyPoint = new Position(baseLocation.X * 32 + 128, baseLocation.Y * 32 + 128);
+
+        int grouped = 0;
+        foreach (var unit in military)
+        {
+            if (unit.GetPosition().GetDistance(rallyPoint) <= 200)
+                grouped++;
+            else
+                unit.Move(rallyPoint);
+        }
+
+        bool rallyComplete = grouped >= (int)(military.Count * 0.8) ||
+                             (DateTime.UtcNow - _rallyStartTime).TotalSeconds > 7;
+
+        if (rallyComplete)
+        {
+            _rallyingForSwarm = false;
+            _attackWaveNumber++;
+            _currentWaveUnits = military.Count;
+            _waveInProgress = true;
+            _lastWaveTime = DateTime.UtcNow;
+            _attackEventLogged = false;
+            Log($"\ud83c\udf0a SWARM WAVE #{_attackWaveNumber} LAUNCHED! {_currentWaveUnits} units attacking as one!");
+            LogAttackWaveEvent(_attackWaveNumber, _currentWaveUnits);
+            AttackEnemy();
+            BotMode = $"Swarm Wave #{_attackWaveNumber}";
+        }
+        else
+        {
+            BotMode = $"Rallying ({grouped}/{military.Count} grouped)";
+        }
+    }
+
+    /// <summary>
+    /// Build a gas refinery on the nearest vespene geyser
+    /// </summary>
+    private void BuildGasRefinery()
+    {
+        if (Game == null || _self == null) return;
+
+        UnitType? refineryType = _race switch
+        {
+            Race.Terran => UnitType.Terran_Refinery,
+            Race.Protoss => UnitType.Protoss_Assimilator,
+            Race.Zerg => UnitType.Zerg_Extractor,
+            _ => null
+        };
+
+        if (refineryType == null) return;
+
+        var existing = _self.GetUnits().Any(u => u.GetUnitType() == refineryType.Value);
+        if (existing) { _gasRefineryBuilt = true; return; }
+
+        if (!CanAfford(refineryType.Value)) return;
+
+        var basePos = new Position(_self.GetStartLocation().X * 32, _self.GetStartLocation().Y * 32);
+        var geyser = Game.GetGeysers()
+            .Where(g => g.GetResources() > 0)
+            .OrderBy(g => g.GetPosition().GetDistance(basePos))
+            .FirstOrDefault();
+
+        if (geyser == null) return;
+
+        var builder = _self.GetUnits()
+            .Where(u => u.GetUnitType().IsWorker() && (u.IsIdle() || u.IsGatheringMinerals()))
+            .FirstOrDefault();
+
+        if (builder == null) return;
+
+        builder.Build(refineryType.Value, geyser.GetTilePosition());
+        _gasRefineryBuilt = true;
+        Log($"Building {refineryType.Value} on vespene geyser");
+    }
+
+    /// <summary>
+    /// Assign workers to gas — maintain 3 workers per refinery
+    /// </summary>
+    private void AssignWorkersToGas()
+    {
+        if (Game == null || _self == null) return;
+
+        UnitType? refineryType = _race switch
+        {
+            Race.Terran => UnitType.Terran_Refinery,
+            Race.Protoss => UnitType.Protoss_Assimilator,
+            Race.Zerg => UnitType.Zerg_Extractor,
+            _ => null
+        };
+
+        if (refineryType == null) return;
+
+        var refineries = _self.GetUnits()
+            .Where(u => u.GetUnitType() == refineryType.Value && u.IsCompleted())
+            .ToList();
+
+        if (refineries.Count == 0) return;
+
+        var gasWorkers = _self.GetUnits().Count(u => u.GetUnitType().IsWorker() && u.IsGatheringGas());
+        int desiredGasWorkers = Math.Min(refineries.Count * 3, WorkerCount / 3);
+
+        if (gasWorkers < desiredGasWorkers && WorkerCount > 10)
+        {
+            var mineralWorker = _self.GetUnits()
+                .FirstOrDefault(u => u.GetUnitType().IsWorker() && u.IsGatheringMinerals());
+            if (mineralWorker != null)
+                mineralWorker.Gather(refineries.First());
+        }
+    }
+
+    /// <summary>
+    /// Ensure the upgrade building (Forge / Engineering Bay / Evolution Chamber) is built
+    /// </summary>
+    private void EnsureUpgradeBuildingBuilt()
+    {
+        if (Game == null || _self == null) return;
+
+        UnitType? upgradeBuilding = _race switch
+        {
+            Race.Protoss => UnitType.Protoss_Forge,
+            Race.Terran => UnitType.Terran_Engineering_Bay,
+            Race.Zerg => UnitType.Zerg_Evolution_Chamber,
+            _ => null
+        };
+
+        if (upgradeBuilding == null) return;
+
+        var hasBuilding = _self.GetUnits().Any(u => u.GetUnitType() == upgradeBuilding.Value);
+        if (hasBuilding) return;
+
+        if (!CanAfford(upgradeBuilding.Value)) return;
+
+        var builder = _self.GetUnits()
+            .Where(u => u.GetUnitType().IsWorker() && (u.IsIdle() || u.IsGatheringMinerals()))
+            .FirstOrDefault();
+
+        if (builder == null) return;
+
+        var buildLocation = _self.GetStartLocation();
+        TilePosition targetTile = _race == Race.Protoss
+            ? BuildLocation.Get(Game, upgradeBuilding.Value, buildLocation, 64, 2)
+            : Game.GetBuildLocation(upgradeBuilding.Value, buildLocation, 64, upgradeBuilding.Value.RequiresCreep());
+
+        if (targetTile != null && targetTile.IsValid(Game))
+        {
+            builder.Build(upgradeBuilding.Value, targetTile);
+            Log($"Building {upgradeBuilding.Value} for tech upgrades");
+        }
+    }
+
+    /// <summary>
+    /// Build the race-specific tech lab: Terran Academy (Stimpack), others handled by advanced production
+    /// </summary>
+    private void BuildTechLab()
+    {
+        if (Game == null || _self == null || _academyBuilt) return;
+
+        // Only Terran needs explicit Academy — Protoss/Zerg tech is covered by advanced production
+        if (_race != Race.Terran) { _academyBuilt = true; return; }
+
+        var hasAcademy = _self.GetUnits().Any(u => u.GetUnitType() == UnitType.Terran_Academy);
+        if (hasAcademy) { _academyBuilt = true; return; }
+
+        if (!CanAfford(UnitType.Terran_Academy)) return;
+
+        var hasBarracks = _self.GetUnits()
+            .Any(u => u.GetUnitType() == UnitType.Terran_Barracks && u.IsCompleted());
+        if (!hasBarracks) return;
+
+        var builder = _self.GetUnits()
+            .Where(u => u.GetUnitType().IsWorker() && (u.IsIdle() || u.IsGatheringMinerals()))
+            .FirstOrDefault();
+
+        if (builder == null) return;
+
+        var targetTile = Game.GetBuildLocation(UnitType.Terran_Academy, _self.GetStartLocation(), 64, false);
+        if (targetTile != null && targetTile.IsValid(Game))
+        {
+            builder.Build(UnitType.Terran_Academy, targetTile);
+            _academyBuilt = true;
+            Log("Building Terran_Academy \u2014 enables Stimpack and Combat Shield");
+        }
+    }
+
+    /// <summary>
+    /// Research Stim Packs from Academy for massive Marine combat boost
+    /// </summary>
+    private void ResearchTerranAbilities()
+    {
+        if (Game == null || _self == null) return;
+
+        var academy = _self.GetUnits()
+            .FirstOrDefault(u => u.GetUnitType() == UnitType.Terran_Academy && u.IsCompleted());
+
+        if (academy == null || academy.IsResearching() || academy.IsUpgrading()) return;
+
+        if (Minerals >= 100 && Gas >= 100)
+        {
+            academy.Research(TechType.Stim_Packs);
+            Log("\ud83d\udd2c Researching Stim_Packs \u2014 massive Marine combat boost!");
+        }
+    }
+
+    /// <summary>
+    /// Build multiple production buildings and defensive structures to spend minerals effectively
+    /// </summary>
+    private void ManageStrategicBuildings()
+    {
+        if (Game == null || _self == null) return;
+
+        var productionType = GetProductionBuildingType();
+        if (productionType != null)
+        {
+            int prodCount = _self.GetUnits()
+                .Count(u => u.GetUnitType() == productionType.Value && u.IsCompleted());
+            bool building = _self.GetUnits()
+                .Any(u => u.GetUnitType() == productionType.Value && !u.IsCompleted());
+
+            if (!building)
+            {
+                if (Minerals >= 400 && prodCount < 3)
+                    BuildProductionBuilding();
+                else if (Minerals >= 700 && prodCount < 5)
+                    BuildProductionBuilding();
+            }
+        }
+
+        // Terran: build up to 4 bunkers near base entrance for ruthless defense
+        if (_race == Race.Terran && WorkerCount >= 12)
+            BuildExtraBunker();
+    }
+
+    /// <summary>
+    /// Build additional Terran bunkers near base for layered defense (up to 4 total)
+    /// </summary>
+    private void BuildExtraBunker()
+    {
+        if (Game == null || _self == null || _race != Race.Terran) return;
+
+        if (!CanAfford(UnitType.Terran_Bunker)) return;
+
+        var bunkerCount = _self.GetUnits().Count(u => u.GetUnitType() == UnitType.Terran_Bunker);
+        var building = _self.GetUnits().Any(u => u.GetUnitType() == UnitType.Terran_Bunker && !u.IsCompleted());
+        if (building || bunkerCount >= 4) return;
+
+        var builder = _self.GetUnits()
+            .Where(u => u.GetUnitType().IsWorker() && (u.IsIdle() || u.IsGatheringMinerals()))
+            .FirstOrDefault();
+
+        if (builder == null) return;
+
+        var targetTile = Game.GetBuildLocation(UnitType.Terran_Bunker, _self.GetStartLocation(), 20, false);
+        if (targetTile != null && targetTile.IsValid(Game))
+        {
+            builder.Build(UnitType.Terran_Bunker, targetTile);
+            Log($"Building Bunker #{bunkerCount + 1} for base defense");
+        }
+    }
 
     private void TrackStrategyChange(BotStrategy newStrategy)
     {
