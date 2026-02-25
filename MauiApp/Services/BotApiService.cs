@@ -90,4 +90,19 @@ public class BotApiService : IBotApiService
             return false;
         }
     }
+
+    public async Task<bool> SetAutoPlayAsync(bool enabled)
+    {
+        try
+        {
+            var request = new { Enabled = enabled };
+            var response = await _httpClient.PostAsJsonAsync("/api/bot/autoplay", request);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error setting auto-play: {ex.Message}");
+            return false;
+        }
+    }
 }

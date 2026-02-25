@@ -13,6 +13,7 @@ public class BotController : ControllerBase
         // Combat Commands
         "attack",
         "defend",
+        "retreat",
         "emergency_defense",
 
         // Economy Commands
@@ -20,6 +21,8 @@ public class BotController : ControllerBase
         "build_military",
         "build_supply",
         "build_production",
+        "build_defense",
+        "build_air",
 
         // Strategy Commands
         "expand",
@@ -76,7 +79,10 @@ public class BotController : ControllerBase
 
             // Live Game Status
             CurrentFrame = _bot.CurrentFrame,
-            GameTimeSeconds = _bot.CurrentFrame / 24
+            GameTimeSeconds = _bot.CurrentFrame / 24,
+
+            // Auto-play control
+            AutoPlayEnabled = _bot.AutoPlayEnabled
         };
 
         return Ok(state);
@@ -314,6 +320,23 @@ public class BotController : ControllerBase
         return Ok(status);
     }
 
+    /// <summary>
+    /// Enable or disable auto-play. When disabled, the bot stops all AI and only
+    /// executes manual commands sent via the /command endpoint.
+    /// </summary>
+    [HttpPost("autoplay")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult SetAutoPlay([FromBody] AutoPlayRequest request)
+    {
+        _bot.AutoPlayEnabled = request.Enabled;
+        _logger.LogInformation("API: Auto-play set to {Enabled}", request.Enabled);
+        return Ok(new
+        {
+            message = request.Enabled ? "Auto-play enabled — bot AI resumed" : "Auto-play disabled — manual control active",
+            autoPlayEnabled = request.Enabled
+        });
+    }
+
     private object GetStrategyTargets(BotStrategy strategy)
     {
         return strategy switch
@@ -340,6 +363,11 @@ public class BotController : ControllerBase
 public record StrategyRequest
 {
     public string Strategy { get; init; } = string.Empty;
+}
+
+public record AutoPlayRequest
+{
+    public bool Enabled { get; init; }
 }
 
 public record StrategyResponse

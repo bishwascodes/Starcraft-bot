@@ -11,4 +11,5 @@ public class BotStateModel
     public int SupplyUsed { get; set; }
     public int SupplyTotal { get; set; }
     public string BotMode { get; set; } = "Idle";
+    public bool AutoPlayEnabled { get; set; } = true;
 }

@@ -95,6 +95,21 @@ public class MyStarcraftBot : DefaultBWListener
     private bool _gasRefineryBuilt = false;
     private bool _academyBuilt = false;
 
+    // Auto-play control
+    public bool AutoPlayEnabled { get; set; } = true;
+
+    // Air force tracking
+    private bool _airProductionBuilt = false;
+    private int _airUnitsCreated = 0;
+    private bool _airBombingActive = false;
+
+    // Proximity threat (enemy approaching but not yet at base)
+    private bool _proximityAlertActive = false;
+
+    // Under-attack retreat phase (retreat first, then counter-attack all-in)
+    private bool _underAttackRetreating = false;
+    private DateTime _underAttackRetreatStart = DateTime.MinValue;
+
     // Public properties for real-time state
     public int CurrentFrame => _frameCount;
     public bool HasExpanded => _hasExpanded;
@@ -198,6 +213,14 @@ public class MyStarcraftBot : DefaultBWListener
         _rallyingForSwarm = false;
         _gasRefineryBuilt = false;
         _academyBuilt = false;
+
+        // Reset air force tracking
+        _airProductionBuilt = false;
+        _airUnitsCreated = 0;
+        _airBombingActive = false;
+        _proximityAlertActive = false;
+        _underAttackRetreating = false;
+        _underAttackRetreatStart = DateTime.MinValue;
 
         // Preserve the strategy set via API
         _strategyUsage.Clear();
@@ -332,14 +355,20 @@ public class MyStarcraftBot : DefaultBWListener
         // Check for completed tech upgrades (Feature: Tech Progression)
         CheckTechUpgrades();
 
-        // Execute AI logic with priority
-        ManageEconomy();
-        ManageExpansion();
-        ManageUpgrades();
-        ManageDefensiveStructures();
-        ManageArmy();
-        ManageStrategicBuildings();
-        ManageMilitary(); // Control military units
+        // Execute AI logic with priority — only when auto-play is enabled
+        if (AutoPlayEnabled)
+        {
+            ManageEconomy();
+            ManageExpansion();
+            ManageUpgrades();
+            ManageDefensiveStructures();
+            ManageArmy();
+            ManageStrategicBuildings();
+            ManageMilitary();
+            ManageAirForce();
+        }
+
+        // Manual commands always execute regardless of auto-play mode
         ExecuteCommand();
 
         // Display info on screen
@@ -349,6 +378,7 @@ public class MyStarcraftBot : DefaultBWListener
         Game.DrawTextScreen(100, 160, $"Under Attack: {(_isUnderAttack ? "YES!" : "No")}");
         Game.DrawTextScreen(100, 180, $"Expansions: {(_hasExpanded ? "1" : "0")} | Upgrades: {_upgradesResearched} | Defense: {_defensiveBuildingsBuilt}");
         Game.DrawTextScreen(100, 200, $"Strategy: {CurrentStrategy} | Scout: {(ScoutSent ? "Sent" : "No")} | Enemy Found: {(EnemyLocationDiscovered ? "YES" : "No")}");
+        Game.DrawTextScreen(100, 220, $"AutoPlay: {(AutoPlayEnabled ? "ON" : "OFF (Manual)")} | AttackAt: {GetAttackThreshold()} units | Waves: {_attackWaveNumber}");
 
         // Track strategy usage
         TrackStrategyChange(CurrentStrategy);
@@ -407,9 +437,9 @@ public class MyStarcraftBot : DefaultBWListener
         var baseLocation = _self.GetStartLocation();
         var basePosition = new Position(baseLocation.X * 32, baseLocation.Y * 32);
 
-        // Check for enemy units near base (within 20 tiles for better detection)
+        // Check for enemy units at base (within 20 tiles)
         var nearbyEnemies = Game.GetAllUnits()
-            .Where(u => u.GetPlayer().IsEnemy(_self) && 
+            .Where(u => u.GetPlayer().IsEnemy(_self) &&
                        u.GetPosition().GetDistance(basePosition) < 20 * 32)
             .ToList();
 
@@ -419,18 +449,108 @@ public class MyStarcraftBot : DefaultBWListener
         if (_isUnderAttack && !wasUnderAttack)
         {
             Log($"UNDER ATTACK! {nearbyEnemies.Count} enemy units detected near base!");
-            Log($"Initiating automatic counter-attack with all available forces!");
-            // Automatically counter-attack aggressively
-            AggressiveDefense();
+            Log($"Phase 1: Retreating all forces to base before counter-attack...");
+            _underAttackRetreating = true;
+            _underAttackRetreatStart = DateTime.UtcNow;
+            RetreatToBase();
         }
         else if (_isUnderAttack)
         {
-            // Continue defending while under attack
-            AggressiveDefense();
+            if (_underAttackRetreating && (DateTime.UtcNow - _underAttackRetreatStart).TotalSeconds >= 2)
+            {
+                _underAttackRetreating = false;
+                Log($"Phase 2: Forces regrouped! Going ALL-IN counter-attack!");
+                AggressiveDefense();
+            }
+            else if (!_underAttackRetreating)
+            {
+                AggressiveDefense();
+            }
         }
         else if (!_isUnderAttack && wasUnderAttack)
         {
+            _underAttackRetreating = false;
             Log($"Threat eliminated! Base secured. Resuming normal operations.");
+        }
+
+        // Check for proximity alert — enemy approaching (20-35 tiles away), not yet at base
+        var proximityEnemies = Game.GetAllUnits()
+            .Where(u => u.GetPlayer().IsEnemy(_self) &&
+                       !u.GetUnitType().IsBuilding() &&
+                       u.GetPosition().GetDistance(basePosition) >= 20 * 32 &&
+                       u.GetPosition().GetDistance(basePosition) < 35 * 32)
+            .ToList();
+
+        var wasProximityAlert = _proximityAlertActive;
+        _proximityAlertActive = proximityEnemies.Count > 0 && !_isUnderAttack;
+
+        if (_proximityAlertActive && !wasProximityAlert)
+        {
+            int tilesAway = (int)(proximityEnemies[0].GetPosition().GetDistance(basePosition) / 32);
+            Log($"PROXIMITY ALERT! {proximityEnemies.Count} enemies {tilesAway} tiles away and approaching!");
+            Log($"Counter-attacking with advanced weapons before they reach base!");
+            ProximityCounterAttack();
+        }
+        else if (_proximityAlertActive)
+        {
+            ProximityCounterAttack();
+        }
+    }
+
+    /// <summary>
+    /// Counter-attack enemy units approaching the base using all available forces including air units
+    /// </summary>
+    private void ProximityCounterAttack()
+    {
+        if (Game == null || _self == null) return;
+
+        BotMode = "Proximity Counter-Attack";
+
+        var basePosition = new Position(_self.GetStartLocation().X * 32, _self.GetStartLocation().Y * 32);
+        var approachingEnemies = Game.GetAllUnits()
+            .Where(u => u.GetPlayer().IsEnemy(_self) &&
+                       !u.GetUnitType().IsBuilding() &&
+                       u.GetPosition().GetDistance(basePosition) < 35 * 32)
+            .OrderBy(e => e.GetPosition().GetDistance(basePosition))
+            .ToList();
+
+        if (approachingEnemies.Count == 0) return;
+
+        var primaryTarget = approachingEnemies.First();
+
+        var allMilitary = _self.GetUnits()
+            .Where(u => u.GetUnitType().CanAttack() &&
+                       !u.GetUnitType().IsWorker() &&
+                       !u.GetUnitType().IsBuilding())
+            .ToList();
+
+        if (allMilitary.Count == 0) return;
+
+        Log($"Proximity counter-attack: {allMilitary.Count} units engaging {approachingEnemies.Count} enemies (incl. air support)!");
+        foreach (var unit in allMilitary)
+            unit.Attack(primaryTarget);
+
+        // Activate Stim Packs for Terran marines during proximity defense
+        if (_race == Race.Terran)
+            ActivateStimPacks(allMilitary);
+    }
+
+    /// <summary>
+    /// Activate Stim Packs on Terran Marines and Firebats when in combat
+    /// </summary>
+    private void ActivateStimPacks(List<Unit> units)
+    {
+        if (Game == null || _self == null) return;
+        if (!_self.HasResearched(TechType.Stim_Packs)) return;
+
+        foreach (var unit in units)
+        {
+            if ((unit.GetUnitType() == UnitType.Terran_Marine ||
+                 unit.GetUnitType() == UnitType.Terran_Firebat) &&
+                unit.GetHitPoints() > 30)
+            {
+                unit.UseTech(TechType.Stim_Packs);
+            }
         }
     }
 
@@ -465,9 +585,9 @@ public class MyStarcraftBot : DefaultBWListener
         // Strategy-based worker targets
         int workerTarget = CurrentStrategy switch
         {
-            BotStrategy.Aggressive => 20,
-            BotStrategy.Economic => 40,
-            BotStrategy.Defensive => 30,
+            BotStrategy.Aggressive => 14, // Hard cap — troops matter more than miners
+            BotStrategy.Economic => 45,   // Max out the economy
+            BotStrategy.Defensive => 28,  // Enough to sustain tech and defenses
             _ => MilitaryCount >= 5 ? 24 : 16 // Balanced
         };
 
@@ -489,16 +609,21 @@ public class MyStarcraftBot : DefaultBWListener
             }
         }
 
-        // Early defense: Build production building as soon as 8 workers
-        if (_productionBuildingsBuilt == 0 && WorkerCount >= 8)
+        // Strategy-specific production timing:
+        // Aggressive rushes a barracks after just 6 workers; everyone else waits for 8.
+        int productionWorkerTrigger = CurrentStrategy == BotStrategy.Aggressive ? 6 : 8;
+        if (_productionBuildingsBuilt == 0 && WorkerCount >= productionWorkerTrigger)
         {
             BuildProductionBuilding();
         }
 
-        // Build defensive structure at 12 workers
-        if (_defensiveBuildingsBuilt == 0 && WorkerCount >= 12 && Minerals >= 150)
+        // Aggressive never wastes minerals on early defenses — pure rush.
+        if (CurrentStrategy != BotStrategy.Aggressive)
         {
-            BuildDefensiveStructure();
+            if (_defensiveBuildingsBuilt == 0 && WorkerCount >= 12 && Minerals >= 150)
+            {
+                BuildDefensiveStructure();
+            }
         }
 
         // Spend excess minerals/gas on production and expansion (mid/late game)
@@ -540,24 +665,32 @@ public class MyStarcraftBot : DefaultBWListener
             .ToList();
 
         // Build first production building after 8 workers (handled in ManageEconomy)
-        // Build second production building after 12 military units for faster production
-        if (productionBuildings.Count == 1 && MilitaryCount >= 12 && Minerals >= 200)
+        // Aggressive builds its second barracks after just 4 military for constant wave pressure.
+        // Everyone else waits until 12 military.
+        int secondBuildingTrigger = CurrentStrategy == BotStrategy.Aggressive ? 4 : 12;
+        if (productionBuildings.Count == 1 && MilitaryCount >= secondBuildingTrigger && Minerals >= 200)
         {
             Log($"Building second production building for faster army production!");
             BuildProductionBuilding();
         }
 
+        // Defensive builds at most one extra production building — it relies on static defenses.
+        bool canBuildMoreProduction = CurrentStrategy != BotStrategy.Defensive || productionBuildings.Count < 2;
+
         // Build advanced production building for diverse army composition
-        if (!_advancedProductionBuilt && MilitaryCount >= 8 && Minerals >= 150)
+        if (!_advancedProductionBuilt && MilitaryCount >= 8 && Minerals >= 150 && canBuildMoreProduction)
         {
             BuildAdvancedProductionBuilding();
         }
 
         // Build additional production buildings aggressively to pump out army faster
-        if (Minerals > 400 && _productionBuildingsBuilt < 4)
-            BuildProductionBuilding();
-        if (Minerals > 800 && _productionBuildingsBuilt < 6)
-            BuildProductionBuilding();
+        if (canBuildMoreProduction)
+        {
+            if (Minerals > 400 && _productionBuildingsBuilt < 4)
+                BuildProductionBuilding();
+            if (Minerals > 800 && _productionBuildingsBuilt < 6)
+                BuildProductionBuilding();
+        }
 
         // Strategy-based military targets (Feature 2)
         int militaryTarget = CurrentStrategy switch
@@ -608,7 +741,7 @@ public class MyStarcraftBot : DefaultBWListener
 
         // Priority 1: Defense overrides everything
         if (_isUnderAttack)
-            return; // AggressiveDefense handles everything
+            return; // AggressiveDefense / retreat logic handles everything
 
         // Priority 2: Proximity swarm — if ANY enemy is near ANY of our units, ALL units swarm together
         var allEnemyUnits = Game.GetAllUnits()
@@ -629,8 +762,46 @@ public class MyStarcraftBot : DefaultBWListener
             return;
         }
 
+        // ── Strategy-specific posture overrides ───────────────────────────────
+        // Defensive: military ALWAYS holds at base — never proactive waves.
+        // The only way Defensive units fight is counter-attack from CheckForThreats / Priority 1.
+        if (CurrentStrategy == BotStrategy.Defensive)
+        {
+            HoldDefensivePosition(military);
+            BotMode = $"Fortress Mode ({military.Count} units on guard)";
+            return;
+        }
+
+        // Economic: hold at base until army is large enough to overwhelm; don't trickle.
+        if (CurrentStrategy == BotStrategy.Economic && MilitaryCount < GetAttackThreshold())
+        {
+            HoldDefensivePosition(military);
+            BotMode = $"Eco Guard ({military.Count}/{GetAttackThreshold()} needed to attack)";
+            return;
+        }
+
+        // Aggressive: skip the slow rally/wave system — attack the instant threshold is reached.
+        if (CurrentStrategy == BotStrategy.Aggressive && !_retreating &&
+            !_waveInProgress && MilitaryCount >= GetAttackThreshold())
+        {
+            _attackWaveNumber++;
+            _currentWaveUnits = military.Count;
+            _waveInProgress = true;
+            _lastWaveTime = DateTime.UtcNow;
+            _attackEventLogged = false;
+            BotMode = $"AGGRESSIVE RUSH! Wave #{_attackWaveNumber}";
+            Log($"🔥 AGGRESSIVE RUSH #{_attackWaveNumber}! Sending {military.Count} units with no rally delay!");
+            LogAttackWaveEvent(_attackWaveNumber, military.Count);
+            AttackEnemy();
+            return;
+        }
+        // ─────────────────────────────────────────────────────────────────────
+
         // Priority 3: Check wave completion
         CheckWaveCompletion();
+
+        // Priority 3.5: Hide when army is critically low — wait until capacity is sufficient
+        int hideThreshold = Math.Max(3, GetAttackThreshold() / 5);
 
         // Priority 4: Handle retreating — hold as defenders until threshold is rebuilt
         if (_retreating)
@@ -686,10 +857,10 @@ public class MyStarcraftBot : DefaultBWListener
     {
         int baseThreshold = CurrentStrategy switch
         {
-            BotStrategy.Aggressive => 12,
-            BotStrategy.Economic => 20,
-            BotStrategy.Defensive => 25,
-            _ => 15
+            BotStrategy.Aggressive => 6,    // Rush with just 6 units — constant pressure
+            BotStrategy.Economic => 35,     // Only attack when army is overwhelming
+            BotStrategy.Defensive => 50,    // Never attack proactively (posture override above handles this)
+            _ => 15                         // Balanced
         };
 
         // Always require at least 1.5× the size of the last wave that suffered heavy losses
@@ -725,8 +896,12 @@ public class MyStarcraftBot : DefaultBWListener
     {
         if (!_waveInProgress) return;
 
+        // Aggressive accepts heavier losses before retreating — it fights until 90% of the wave is gone.
+        // Other strategies retreat at 70% losses (0.3 survivors).
+        double retreatSurvivorFraction = CurrentStrategy == BotStrategy.Aggressive ? 0.1 : 0.3;
+
         // If more than 70% of army is lost, retreat and escalate the next wave threshold
-        if (!_retreating && _currentWaveUnits > 0 && MilitaryCount < (_currentWaveUnits * 0.3))
+        if (!_retreating && _currentWaveUnits > 0 && MilitaryCount < (_currentWaveUnits * retreatSurvivorFraction))
         {
             _wavesFailed++;
             _nextWaveMinimum = Math.Min(40, (int)Math.Ceiling(_currentWaveUnits * 1.5));
@@ -739,6 +914,14 @@ public class MyStarcraftBot : DefaultBWListener
             _attackEventLogged = false;
             _rallyingForSwarm = false;
             BotMode = "Retreating to Base";
+
+            // While ground forces retreat, send air units to bomb and harass the enemy
+            var airUnits = GetAirMilitaryUnits();
+            if (airUnits.Count >= 2)
+            {
+                Log($"Ground forces retreating — launching air bombing run with {airUnits.Count} air units!");
+                LaunchAirBombing(airUnits);
+            }
             return;
         }
 
@@ -780,10 +963,17 @@ public class MyStarcraftBot : DefaultBWListener
                 Log($"ATTACK command received! Engaging with {MilitaryCount} units...");
                 AttackEnemy();
                 break;
-                
+
             case "defend":
                 Log($"DEFEND command received! Pulling back {MilitaryCount} units...");
                 DefendBase();
+                break;
+
+            case "retreat":
+                Log($"RETREAT command received! Retreating all forces to base...");
+                RetreatToBase();
+                _retreating = true;
+                BotMode = "Retreating (Manual)";
                 break;
 
             case "emergency_defense":
@@ -795,44 +985,57 @@ public class MyStarcraftBot : DefaultBWListener
                 BotMode = "Expanding";
                 Log($"EXPAND command received!");
                 break;
-                
+
             case "build_military":
                 Log($"BUILD_MILITARY command received!");
                 BotMode = "Build Military Override";
                 ForceBuildMilitary();
                 break;
-                
+
             case "build_workers":
                 Log($"BUILD_WORKERS command received!");
                 BotMode = "Build Workers Override";
                 ForceBuildWorkers();
                 break;
-                
+
             case "build_supply":
                 Log($"BUILD_SUPPLY command received!");
                 BuildSupply();
                 break;
-                
+
             case "build_production":
                 Log($"BUILD_PRODUCTION command received!");
                 BuildProductionBuilding();
                 break;
-                
+
+            case "build_defense":
+                Log($"BUILD_DEFENSE command received! Building defensive structure...");
+                BuildDefensiveStructure();
+                break;
+
+            case "build_air":
+                Log($"BUILD_AIR command received! Building air force...");
+                if (!_airProductionBuilt)
+                    BuildAirProductionBuilding();
+                else
+                    TrainAirUnits();
+                break;
+
             case "all_in":
                 Log($"ALL_IN command received! Sending EVERYTHING!");
                 AllInAttack();
                 break;
-                
+
             case "scout":
                 Log($"SCOUT command received! Sending worker to scout...");
                 SendScout();
                 break;
-                
+
             case "speed_fast":
                 GameSpeedToSet = 0;
                 Log($"Game speed set to FASTEST!");
                 break;
-                
+
             case "speed_normal":
                 GameSpeedToSet = 24;
                 Log($"Game speed set to NORMAL!");
@@ -1482,16 +1685,25 @@ public class MyStarcraftBot : DefaultBWListener
     {
         if (Game == null || _self == null) return;
 
-        // Delay expansion until at least 15 military units
+        // Aggressive never expands — all resources go into constant attack waves.
+        if (CurrentStrategy == BotStrategy.Aggressive) return;
+
+        // Defensive never expands — staying put is the whole strategy.
+        if (CurrentStrategy == BotStrategy.Defensive) return;
+
+        // Economic expands as soon as possible — just needs workers and minerals, no military req.
+        if (CurrentStrategy == BotStrategy.Economic)
+        {
+            if (!_hasExpanded && WorkerCount >= 12 && Minerals >= 400)
+                BuildExpansion();
+            return;
+        }
+
+        // Balanced: expand once there is a defensive army to protect the new base.
         if (!_hasExpanded && WorkerCount >= 16 && Minerals >= 400 && MilitaryCount >= 15)
-        {
             BuildExpansion();
-        }
-        // Auto-expand if minerals > 800 and at least 20 workers and 15 military units
         if (!_hasExpanded && WorkerCount >= 20 && Minerals > 800 && MilitaryCount >= 15)
-        {
             BuildExpansion();
-        }
     }
 
     private void BuildExpansion()
@@ -1539,8 +1751,10 @@ public class MyStarcraftBot : DefaultBWListener
     {
         if (Game == null || _self == null) return;
 
-        // Build gas refinery early for tech access
-        if (WorkerCount >= 10)
+        // Build gas refinery early for tech access.
+        // Economic builds gas as soon as possible — tech upgrades are their mid-game strength.
+        int gasRefineryWorkerTrigger = CurrentStrategy == BotStrategy.Economic ? 8 : 10;
+        if (WorkerCount >= gasRefineryWorkerTrigger)
             BuildGasRefinery();
 
         // Assign workers to gas once refinery is up
@@ -1628,9 +1842,9 @@ public class MyStarcraftBot : DefaultBWListener
         // Strategy-based defensive building targets (Feature 2)
         int defenseTarget = CurrentStrategy switch
         {
-            BotStrategy.Defensive => 5, // Defensive builds 5+ defenses
-            BotStrategy.Economic => 2,  // Economic builds some defenses
-            BotStrategy.Aggressive => 1, // Aggressive minimal defenses
+            BotStrategy.Defensive => 8, // Turtles behind a wall of static defenses
+            BotStrategy.Economic => 2,  // Minimal — relies on economy advantage
+            BotStrategy.Aggressive => 0, // Never — every mineral goes to the rush
             _ => 3 // Balanced
         };
 
@@ -1650,9 +1864,9 @@ public class MyStarcraftBot : DefaultBWListener
         // Check defense target based on strategy
         int defenseTarget = CurrentStrategy switch
         {
-            BotStrategy.Defensive => 5,
+            BotStrategy.Defensive => 8,
             BotStrategy.Economic => 2,
-            BotStrategy.Aggressive => 1,
+            BotStrategy.Aggressive => 0,
             _ => 3
         };
 
@@ -2196,8 +2410,10 @@ public class MyStarcraftBot : DefaultBWListener
                 unit.Move(rallyPoint);
         }
 
+        // Aggressive uses a minimal rally window — troops attack the moment enough are grouped.
+        double maxRallySeconds = CurrentStrategy == BotStrategy.Aggressive ? 2 : 7;
         bool rallyComplete = grouped >= (int)(military.Count * 0.8) ||
-                             (DateTime.UtcNow - _rallyStartTime).TotalSeconds > 7;
+                             (DateTime.UtcNow - _rallyStartTime).TotalSeconds > maxRallySeconds;
 
         if (rallyComplete)
         {
@@ -2452,5 +2668,225 @@ public class MyStarcraftBot : DefaultBWListener
             _strategyUsage[newStrategy]++;
             _lastStrategy = newStrategy;
         }
+    }
+
+    // ── Air Force Management ─────────────────────────────────────────────────
+
+    /// <summary>
+    /// Build air production buildings and manage air units for bombing runs.
+    /// Air units bomb enemies while ground forces recover after a defeated wave.
+    /// </summary>
+    private void ManageAirForce()
+    {
+        if (Game == null || _self == null) return;
+
+        // Don't invest in air until we have a solid ground force
+        if (MilitaryCount < 8 && !_airBombingActive) return;
+
+        // Build air production building once we have enough military and minerals
+        if (!_airProductionBuilt && Minerals >= 150)
+        {
+            BuildAirProductionBuilding();
+            return;
+        }
+
+        // Train air units if we have the production facility
+        if (_airProductionBuilt && Minerals >= 100)
+            TrainAirUnits();
+
+        // Launch bombing when ground forces are retreating after a failed wave
+        if (_retreating || _wavesFailed > 0)
+        {
+            var airUnits = GetAirMilitaryUnits();
+            if (airUnits.Count >= 2)
+                LaunchAirBombing(airUnits);
+        }
+    }
+
+    /// <summary>
+    /// Build the race-appropriate air production structure
+    /// </summary>
+    private void BuildAirProductionBuilding()
+    {
+        if (Game == null || _self == null) return;
+
+        var airBuildingType = GetAirProductionBuildingType();
+        if (airBuildingType == null) return;
+
+        // Check prerequisites per race
+        if (_race == Race.Protoss)
+        {
+            var hasCyberCore = _self.GetUnits()
+                .Any(u => u.GetUnitType() == UnitType.Protoss_Cybernetics_Core && u.IsCompleted());
+            if (!hasCyberCore) return;
+        }
+        else if (_race == Race.Terran)
+        {
+            var hasBarracks = _self.GetUnits()
+                .Any(u => u.GetUnitType() == UnitType.Terran_Barracks && u.IsCompleted());
+            if (!hasBarracks) return;
+        }
+        else if (_race == Race.Zerg)
+        {
+            // Spire requires a Lair (Hatchery upgrade)
+            var hasLair = _self.GetUnits()
+                .Any(u => u.GetUnitType() == UnitType.Zerg_Lair && u.IsCompleted());
+            if (!hasLair) return;
+        }
+
+        // Already building or built
+        if (_self.GetUnits().Any(u => u.GetUnitType() == airBuildingType.Value))
+        {
+            _airProductionBuilt = true;
+            return;
+        }
+
+        if (!CanAfford(airBuildingType.Value)) return;
+
+        var builder = _self.GetUnits()
+            .Where(u => u.GetUnitType().IsWorker() && (u.IsIdle() || u.IsGatheringMinerals()))
+            .FirstOrDefault();
+        if (builder == null) return;
+
+        var buildLocation = _self.GetStartLocation();
+        TilePosition targetTile = _race == Race.Protoss
+            ? BuildLocation.Get(Game, airBuildingType.Value, buildLocation, 64, 2)
+            : Game.GetBuildLocation(airBuildingType.Value, buildLocation, 64,
+                airBuildingType.Value.RequiresCreep());
+
+        if (targetTile != null && targetTile.IsValid(Game))
+        {
+            builder.Build(airBuildingType.Value, targetTile);
+            _airProductionBuilt = true;
+            Log($"Building air production: {airBuildingType.Value} — air bombing capability unlocked!");
+        }
+    }
+
+    /// <summary>
+    /// Train air combat units from available air production buildings
+    /// </summary>
+    private void TrainAirUnits()
+    {
+        if (Game == null || _self == null) return;
+
+        var airBuildingType = GetAirProductionBuildingType();
+        if (airBuildingType == null) return;
+
+        var airBuildings = _self.GetUnits()
+            .Where(u => u.GetUnitType() == airBuildingType.Value && u.IsCompleted())
+            .ToList();
+        if (airBuildings.Count == 0) return;
+
+        var airUnitType = GetAirUnitType();
+        if (airUnitType == null) return;
+
+        // For Zerg, train from Larvae
+        if (_race == Race.Zerg)
+        {
+            var larvae = _self.GetUnits()
+                .Where(u => u.GetUnitType() == UnitType.Zerg_Larva)
+                .ToList();
+            foreach (var larva in larvae)
+            {
+                if (CanAfford(airUnitType.Value))
+                {
+                    larva.Morph(airUnitType.Value);
+                    _airUnitsCreated++;
+                    Log($"Morphing {airUnitType.Value} (Air units: {_airUnitsCreated})");
+                    break; // one at a time
+                }
+            }
+            return;
+        }
+
+        foreach (var building in airBuildings)
+        {
+            if (!building.IsTraining() && CanAfford(airUnitType.Value))
+            {
+                building.Train(airUnitType.Value);
+                _airUnitsCreated++;
+                Log($"Training {airUnitType.Value} (Air units: {_airUnitsCreated})");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Send all air units on a bombing run against the enemy base or visible enemies
+    /// </summary>
+    private void LaunchAirBombing(List<Unit> airUnits)
+    {
+        if (Game == null || _self == null || airUnits.Count == 0) return;
+
+        _airBombingActive = true;
+        BotMode = "Air Bombing Run";
+
+        // Target visible enemy structures first (high-value targets)
+        var visibleEnemyStructures = Game.GetAllUnits()
+            .Where(u => u.GetPlayer().IsEnemy(_self) && u.GetUnitType().IsBuilding() && u.IsVisible())
+            .OrderBy(u => u.GetUnitType().IsResourceDepot() ? 0 : u.GetUnitType().CanProduce() ? 1 : 2)
+            .ToList();
+
+        if (visibleEnemyStructures.Count > 0)
+        {
+            var bombTarget = visibleEnemyStructures.First();
+            Log($"Air bombing: {airUnits.Count} units targeting {bombTarget.GetUnitType()} at {bombTarget.GetPosition()}!");
+            foreach (var unit in airUnits)
+                unit.Attack(bombTarget);
+            return;
+        }
+
+        // Fall back to known or predicted enemy base
+        TilePosition? targetLocation = EnemyBaseLocation;
+        if (!targetLocation.HasValue)
+        {
+            var enemyStart = Game.GetStartLocations()
+                .Where(loc => loc != _self.GetStartLocation())
+                .OrderBy(loc => loc.GetDistance(_self.GetStartLocation()))
+                .FirstOrDefault();
+            if (enemyStart.IsValid(Game))
+                targetLocation = enemyStart;
+        }
+
+        if (!targetLocation.HasValue) return;
+
+        var position = new Position(targetLocation.Value.X * 32, targetLocation.Value.Y * 32);
+        Log($"Air bombing: {airUnits.Count} air units attack-moving to enemy base at {position}!");
+        foreach (var unit in airUnits)
+            unit.Attack(position);
+    }
+
+    /// <summary>
+    /// Return all currently alive air military units
+    /// </summary>
+    private List<Unit> GetAirMilitaryUnits()
+    {
+        if (Game == null || _self == null) return new List<Unit>();
+        var airUnitType = GetAirUnitType();
+        if (airUnitType == null) return new List<Unit>();
+        return _self.GetUnits()
+            .Where(u => u.GetUnitType() == airUnitType.Value)
+            .ToList();
+    }
+
+    private UnitType? GetAirProductionBuildingType()
+    {
+        return _race switch
+        {
+            Race.Protoss => UnitType.Protoss_Stargate,
+            Race.Terran => UnitType.Terran_Starport,
+            Race.Zerg => UnitType.Zerg_Spire,
+            _ => null
+        };
+    }
+
+    private UnitType? GetAirUnitType()
+    {
+        return _race switch
+        {
+            Race.Protoss => UnitType.Protoss_Scout,
+            Race.Terran => UnitType.Terran_Wraith,
+            Race.Zerg => UnitType.Zerg_Mutalisk,
+            _ => null
+        };
     }
 }

@@ -204,7 +204,6 @@ public class BotApiEndpointsTests : IClassFixture<TestWebApplicationFactory>
 
     [Theory]
     [InlineData("move")]
-    [InlineData("retreat")]
     [InlineData("patrol")]
     public async Task PostBotCommand_RejectsUnsupportedCommands(string unsupportedCommand)
     {

@@ -28,4 +28,7 @@ public class BotState
     // Live Game Status
     public int CurrentFrame { get; set; }
     public int GameTimeSeconds { get; set; }
+
+    // Auto-play control
+    public bool AutoPlayEnabled { get; set; } = true;
 }

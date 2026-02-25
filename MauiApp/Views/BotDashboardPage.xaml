@@ -6,7 +6,7 @@
              xmlns:vm="clr-namespace:MauiApp.ViewModels"
              x:Class="MauiApp.Views.BotDashboardPage"
              x:DataType="vm:BotDashboardViewModel"
-             Title="StarCraft Bot Control"
+             Title="Manual Control"
              BackgroundColor="#1E1E1E">
 
     <ContentPage.Behaviors>
@@ -56,6 +56,43 @@
                                FontAttributes="Bold"
                                VerticalOptions="Center"/>
                     </Grid>
+                </VerticalStackLayout>
+            </Frame>
+
+            <!-- Auto-Play Control -->
+            <Frame BackgroundColor="#252526"
+                   BorderColor="#569CD6"
+                   CornerRadius="8"
+                   Padding="15"
+                   HasShadow="False">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="Bot Control Mode"
+                           FontSize="16"
+                           FontAttributes="Bold"
+                           TextColor="#FFFFFF"
+                           HorizontalOptions="Center"/>
+                    <Label Text="{Binding AutoPlayStatusText}"
+                           FontSize="14"
+                           FontAttributes="Bold"
+                           TextColor="{Binding AutoPlayStatusColor}"
+                           HorizontalOptions="Center"/>
+                    <Button Text="{Binding ToggleAutoPlayButtonText}"
+                            Command="{Binding ToggleAutoPlayCommand}"
+                            BackgroundColor="#569CD6"
+                            TextColor="White"
+                            FontSize="14"
+                            FontAttributes="Bold"
+                            CornerRadius="6"
+                            HeightRequest="44">
+                        <Button.Behaviors>
+                            <behaviors:ButtonPressedBehavior />
+                        </Button.Behaviors>
+                    </Button>
+                    <Label Text="When Auto-Play is OFF, use the commands below to manually control the bot."
+                           FontSize="11"
+                           TextColor="#ADADAD"
+                           HorizontalOptions="Center"
+                           HorizontalTextAlignment="Center"/>
                 </VerticalStackLayout>
             </Frame>
 
@@ -156,7 +193,7 @@
                    TextColor="#FFFFFF"
                    Margin="0,5,0,0"/>
             <Grid ColumnDefinitions="*,*" 
-                  RowDefinitions="Auto,Auto" 
+                  RowDefinitions="Auto,Auto,Auto" 
                   ColumnSpacing="10" 
                   RowSpacing="10">
                 <Button Text="Attack" 
@@ -185,8 +222,21 @@
                         <behaviors:ButtonPressedBehavior />
                     </Button.Behaviors>
                 </Button>
+                <Button Text="Retreat to Base" 
+                        Grid.Row="1" Grid.Column="0"
+                        Command="{Binding RetreatCommand}"
+                        BackgroundColor="#9B6B3A"
+                        TextColor="White"
+                        FontSize="14"
+                        FontAttributes="Bold"
+                        CornerRadius="6"
+                        HeightRequest="44">
+                    <Button.Behaviors>
+                        <behaviors:ButtonPressedBehavior />
+                    </Button.Behaviors>
+                </Button>
                 <Button Text="Emergency Defense" 
-                        Grid.Row="1" Grid.ColumnSpan="2"
+                        Grid.Row="1" Grid.Column="1"
                         Command="{Binding EmergencyDefenseCommand}"
                         BackgroundColor="#F14C4C"
                         TextColor="White"
@@ -198,21 +248,20 @@
                         <behaviors:ButtonPressedBehavior />
                     </Button.Behaviors>
                 </Button>
+                <Button Text="All In"
+                        Grid.Row="2" Grid.ColumnSpan="2"
+                        Command="{Binding AllInCommand}"
+                        BackgroundColor="#B94C4C"
+                        TextColor="White"
+                        FontSize="14"
+                        FontAttributes="Bold"
+                        CornerRadius="6"
+                        HeightRequest="44">
+                    <Button.Behaviors>
+                        <behaviors:ButtonPressedBehavior />
+                    </Button.Behaviors>
+                </Button>
             </Grid>
-
-            <Button Text="All In" 
-                    Command="{Binding AllInCommand}"
-                    BackgroundColor="#B94C4C"
-                    TextColor="White"
-                    FontSize="14"
-                    FontAttributes="Bold"
-                    CornerRadius="6"
-                    HeightRequest="44"
-                    Margin="0,10,0,0">
-                <Button.Behaviors>
-                    <behaviors:ButtonPressedBehavior />
-                </Button.Behaviors>
-            </Button>
 
             <!-- Economy Commands -->
             <Label Text="Economy Commands" 
@@ -221,7 +270,7 @@
                    TextColor="#FFFFFF"
                    Margin="0,5,0,0"/>
             <Grid ColumnDefinitions="*,*" 
-                  RowDefinitions="Auto,Auto" 
+                  RowDefinitions="Auto,Auto,Auto" 
                   ColumnSpacing="10" 
                   RowSpacing="10">
                 <Button Text="Build Workers" 
@@ -268,6 +317,32 @@
                         Command="{Binding BuildProductionCommand}"
                         BackgroundColor="#9CDCFE"
                         TextColor="#1E1E1E"
+                        FontSize="14"
+                        FontAttributes="Bold"
+                        CornerRadius="6"
+                        HeightRequest="44">
+                    <Button.Behaviors>
+                        <behaviors:ButtonPressedBehavior />
+                    </Button.Behaviors>
+                </Button>
+                <Button Text="Build Defense"
+                        Grid.Row="2" Grid.Column="0"
+                        Command="{Binding BuildDefenseCommand}"
+                        BackgroundColor="#4A9EFF"
+                        TextColor="White"
+                        FontSize="14"
+                        FontAttributes="Bold"
+                        CornerRadius="6"
+                        HeightRequest="44">
+                    <Button.Behaviors>
+                        <behaviors:ButtonPressedBehavior />
+                    </Button.Behaviors>
+                </Button>
+                <Button Text="Build Air Force"
+                        Grid.Row="2" Grid.Column="1"
+                        Command="{Binding BuildAirCommand}"
+                        BackgroundColor="#7B68EE"
+                        TextColor="White"
                         FontSize="14"
                         FontAttributes="Bold"
                         CornerRadius="6"

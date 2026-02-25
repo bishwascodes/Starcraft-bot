@@ -31,6 +31,12 @@
             Route="analytics" />
 
         <ShellContent
+            Title="Control"
+            Icon="settings.png"
+            ContentTemplate="{DataTemplate views:BotDashboardPage}"
+            Route="control" />
+
+        <ShellContent
             Title="Settings"
             Icon="settings.png"
             ContentTemplate="{DataTemplate views:SettingsPage}"

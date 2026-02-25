@@ -4,21 +4,66 @@
              xmlns:vm="clr-namespace:MauiApp.ViewModels"
              x:Class="MauiApp.Views.SettingsPage"
              x:DataType="vm:SettingsViewModel"
-             Title="Settings">
-    <VerticalStackLayout Padding="20" Spacing="24">
-        <Label Text="Preferences" FontSize="24" FontAttributes="Bold"/>
+             Title="Settings"
+             BackgroundColor="{AppThemeBinding Light=#F0F0F0, Dark=#1E1E1E}">
 
-        <!-- Default Strategy Picker -->
-        <Frame Padding="15" CornerRadius="10" BackgroundColor="{AppThemeBinding Light=#F5F5F5, Dark=#333}">
-            <VerticalStackLayout Spacing="8">
-                <Label Text="Default Strategy" FontSize="16"/>
-                <Picker ItemsSource="{Binding Strategies}"
-                        SelectedItem="{Binding SelectedStrategy, Mode=TwoWay}"/>
-            </VerticalStackLayout>
-        </Frame>
+    <ScrollView>
+        <VerticalStackLayout Padding="20" Spacing="20">
 
-        <Button Text="Save &amp; Apply" Command="{Binding SaveCommand}"/>
-        <Label Text="{Binding StatusMessage}" FontSize="14" TextColor="#4CAF50"
-               IsVisible="{Binding StatusMessage, Converter={StaticResource IsStringNotNullOrEmptyConverter}}"/>
-    </VerticalStackLayout>
+            <Label Text="Preferences"
+                   FontSize="24"
+                   FontAttributes="Bold"
+                   TextColor="{AppThemeBinding Light=#1E1E1E, Dark=#FFFFFF}"/>
+
+            <!-- Default Strategy Picker -->
+            <Frame Padding="16"
+                   CornerRadius="10"
+                   BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#2D2D30}"
+                   BorderColor="{AppThemeBinding Light=#DDDDDD, Dark=#3F3F46}">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="Default Strategy"
+                           FontSize="16"
+                           FontAttributes="Bold"
+                           TextColor="{AppThemeBinding Light=#1E1E1E, Dark=#FFFFFF}"/>
+                    <Picker ItemsSource="{Binding Strategies}"
+                            SelectedItem="{Binding SelectedStrategy, Mode=TwoWay}"
+                            TextColor="{AppThemeBinding Light=#1E1E1E, Dark=#FFFFFF}"
+                            BackgroundColor="Transparent"/>
+                </VerticalStackLayout>
+            </Frame>
+
+            <!-- Strategy Description Card -->
+            <Frame Padding="16"
+                   CornerRadius="10"
+                   BackgroundColor="{AppThemeBinding Light=#EEF4FF, Dark=#252840}"
+                   BorderColor="{AppThemeBinding Light=#ADC6FF, Dark=#569CD6}">
+                <VerticalStackLayout Spacing="6">
+                    <Label Text="Strategy Details"
+                           FontSize="13"
+                           FontAttributes="Bold"
+                           TextColor="{AppThemeBinding Light=#3060CC, Dark=#9CDCFE}"/>
+                    <Label Text="{Binding SelectedStrategyDescription}"
+                           FontSize="13"
+                           LineBreakMode="WordWrap"
+                           TextColor="{AppThemeBinding Light=#333333, Dark=#E0E0E0}"/>
+                </VerticalStackLayout>
+            </Frame>
+
+            <!-- Save Button -->
+            <Button Text="Save &amp; Apply"
+                    Command="{Binding SaveCommand}"
+                    BackgroundColor="{AppThemeBinding Light=#007ACC, Dark=#569CD6}"
+                    TextColor="White"
+                    FontAttributes="Bold"
+                    CornerRadius="8"
+                    HeightRequest="48"/>
+
+            <Label Text="{Binding StatusMessage}"
+                   FontSize="14"
+                   TextColor="#4CAF50"
+                   HorizontalOptions="Center"
+                   IsVisible="{Binding StatusMessage, Converter={StaticResource IsStringNotNullOrEmptyConverter}}"/>
+
+        </VerticalStackLayout>
+    </ScrollView>
 </ContentPage>

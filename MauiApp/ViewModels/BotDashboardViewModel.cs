@@ -23,6 +23,7 @@ public class BotDashboardViewModel : INotifyPropertyChanged
         RefreshCommand = new Command(async () => await RefreshBotStateAsync());
         AttackCommand = new Command(async () => await SendCommandAsync("attack"), () => InGame);
         DefendCommand = new Command(async () => await SendCommandAsync("defend"), () => InGame);
+        RetreatCommand = new Command(async () => await SendCommandAsync("retreat"), () => InGame);
         EmergencyDefenseCommand = new Command(async () => await SendCommandAsync("emergency_defense"), () => InGame);
         ExpandCommand = new Command(async () => await SendCommandAsync("expand"), () => InGame);
 
@@ -31,6 +32,8 @@ public class BotDashboardViewModel : INotifyPropertyChanged
         BuildMilitaryCommand = new Command(async () => await SendCommandAsync("build_military"), () => InGame);
         BuildSupplyCommand = new Command(async () => await SendCommandAsync("build_supply"), () => InGame);
         BuildProductionCommand = new Command(async () => await SendCommandAsync("build_production"), () => InGame);
+        BuildDefenseCommand = new Command(async () => await SendCommandAsync("build_defense"), () => InGame);
+        BuildAirCommand = new Command(async () => await SendCommandAsync("build_air"), () => InGame);
 
         // Strategy Commands
         AllInCommand = new Command(async () => await SendCommandAsync("all_in"), () => InGame);
@@ -42,6 +45,7 @@ public class BotDashboardViewModel : INotifyPropertyChanged
         SpeedNormalCommand = new Command(async () => await SetSpeedAsync("normal"), () => InGame);
 
         ToggleAutoRefreshCommand = new Command(ToggleAutoRefresh);
+        ToggleAutoPlayCommand = new Command(async () => await ToggleAutoPlayAsync());
 
         // Lifecycle Commands
         PageAppearingCommand = new Command(OnPageAppearing);
@@ -90,12 +94,15 @@ public class BotDashboardViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(GameStatusText));
                 ((Command)AttackCommand).ChangeCanExecute();
                 ((Command)DefendCommand).ChangeCanExecute();
+                ((Command)RetreatCommand).ChangeCanExecute();
                 ((Command)EmergencyDefenseCommand).ChangeCanExecute();
                 ((Command)ExpandCommand).ChangeCanExecute();
                 ((Command)BuildWorkersCommand).ChangeCanExecute();
                 ((Command)BuildMilitaryCommand).ChangeCanExecute();
                 ((Command)BuildSupplyCommand).ChangeCanExecute();
                 ((Command)BuildProductionCommand).ChangeCanExecute();
+                ((Command)BuildDefenseCommand).ChangeCanExecute();
+                ((Command)BuildAirCommand).ChangeCanExecute();
                 ((Command)AllInCommand).ChangeCanExecute();
                 ((Command)ScoutCommand).ChangeCanExecute();
                 ((Command)SpeedFastestCommand).ChangeCanExecute();
@@ -104,6 +111,26 @@ public class BotDashboardViewModel : INotifyPropertyChanged
             }
         }
     }
+
+    public bool IsAutoPlayEnabled
+    {
+        get => _botState.AutoPlayEnabled;
+        set
+        {
+            if (_botState.AutoPlayEnabled != value)
+            {
+                _botState.AutoPlayEnabled = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(AutoPlayStatusText));
+                OnPropertyChanged(nameof(AutoPlayStatusColor));
+                OnPropertyChanged(nameof(ToggleAutoPlayButtonText));
+            }
+        }
+    }
+
+    public string AutoPlayStatusText => IsAutoPlayEnabled ? "Auto-Play: ON" : "Auto-Play: OFF — Manual Control Active";
+    public Color AutoPlayStatusColor => IsAutoPlayEnabled ? Colors.Green : Colors.Orange;
+    public string ToggleAutoPlayButtonText => IsAutoPlayEnabled ? "Disable Auto-Play" : "Enable Auto-Play";
 
     public int WorkerCount
     {
@@ -232,6 +259,7 @@ public class BotDashboardViewModel : INotifyPropertyChanged
     public ICommand RefreshCommand { get; }
     public ICommand AttackCommand { get; }
     public ICommand DefendCommand { get; }
+    public ICommand RetreatCommand { get; }
     public ICommand EmergencyDefenseCommand { get; }
     public ICommand ExpandCommand { get; }
 
@@ -240,6 +268,8 @@ public class BotDashboardViewModel : INotifyPropertyChanged
     public ICommand BuildMilitaryCommand { get; }
     public ICommand BuildSupplyCommand { get; }
     public ICommand BuildProductionCommand { get; }
+    public ICommand BuildDefenseCommand { get; }
+    public ICommand BuildAirCommand { get; }
 
     // Strategy Commands
     public ICommand AllInCommand { get; }
@@ -251,6 +281,7 @@ public class BotDashboardViewModel : INotifyPropertyChanged
     public ICommand SpeedNormalCommand { get; }
 
     public ICommand ToggleAutoRefreshCommand { get; }
+    public ICommand ToggleAutoPlayCommand { get; }
 
     // Lifecycle Commands
     public ICommand PageAppearingCommand { get; }
@@ -274,6 +305,7 @@ public class BotDashboardViewModel : INotifyPropertyChanged
                 SupplyUsed = state.SupplyUsed;
                 SupplyTotal = state.SupplyTotal;
                 BotMode = state.BotMode;
+                IsAutoPlayEnabled = state.AutoPlayEnabled;
                 StatusMessage = "Updated successfully";
             }
             else
@@ -318,6 +350,24 @@ public class BotDashboardViewModel : INotifyPropertyChanged
         else
         {
             StatusMessage = $"Failed to set speed to {speed}";
+        }
+    }
+
+    private async Task ToggleAutoPlayAsync()
+    {
+        var newValue = !IsAutoPlayEnabled;
+        StatusMessage = newValue ? "Enabling auto-play..." : "Disabling auto-play...";
+        var success = await _botApiService.SetAutoPlayAsync(newValue);
+        if (success)
+        {
+            IsAutoPlayEnabled = newValue;
+            StatusMessage = newValue
+                ? "Auto-play enabled — bot AI is now running"
+                : "Auto-play disabled — manual control active";
+        }
+        else
+        {
+            StatusMessage = "Failed to change auto-play mode";
         }
     }
 
