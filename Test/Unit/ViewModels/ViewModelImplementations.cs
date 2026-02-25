@@ -211,7 +211,76 @@ public class SimpleMatchRepository : ISimpleMatchRepository
 
         return await _cacheService.GetCachedStatisticsAsync() ?? new MatchStatisticsModel();
     }
+
+    // Filter overload – test repository ignores filters and delegates to the simple overload
+    public Task<List<MatchModel>> GetMatchesAsync(
+        bool forceRefresh, string? strategy, string? result,
+        DateTime? from, DateTime? to, int limit)
+        => GetMatchesAsync(forceRefresh);
 }
+
+// FilteredHistoryViewModel – mirrors the real HistoryViewModel's filter-to-repository mapping logic
+public class FilteredHistoryViewModel
+{
+    private readonly ISimpleMatchRepository _repository;
+
+    public FilteredHistoryViewModel(ISimpleMatchRepository repository)
+    {
+        _repository = repository;
+        // Initialise filter state to sentinel values (same as the real VM)
+        FromDate = DateTime.Today.AddYears(-1);
+        ToDate   = DateTime.Today;
+        LoadCommand = new RelayCommand(LoadAsync);
+    }
+
+    // Filter state
+    public string SelectedResult   { get; set; } = "All";
+    public string SelectedStrategy { get; set; } = "All";
+    public DateTime FromDate { get; set; }
+    public DateTime ToDate   { get; set; }
+
+    // Output state
+    public ObservableCollection<MatchModel> Matches { get; set; } = new();
+    public bool IsRefreshing  { get; set; }
+    public bool HasNoMatches  { get; set; }
+    public bool IsOnline      { get; set; }
+    public string StatusMessage { get; set; } = string.Empty;
+
+    public ICommand LoadCommand { get; }
+
+    private async Task LoadAsync()
+    {
+        IsRefreshing = true;
+        try
+        {
+            // Mirror the sentinel-date logic of the real HistoryViewModel
+            var sentinelFrom = DateTime.Today.AddYears(-1);
+            var sentinelTo   = DateTime.Today;
+
+            string?   strategy = SelectedStrategy != "All" ? SelectedStrategy : null;
+            string?   result   = SelectedResult   != "All" ? SelectedResult   : null;
+            DateTime? from     = FromDate.Date != sentinelFrom.Date ? FromDate : (DateTime?)null;
+            DateTime? to       = ToDate.Date   != sentinelTo.Date   ? ToDate   : (DateTime?)null;
+
+            var matches = await _repository.GetMatchesAsync(false, strategy, result, from, to, 50);
+            Matches      = new ObservableCollection<MatchModel>(matches);
+            HasNoMatches = Matches.Count == 0;
+            IsOnline     = _repository.IsOnline;
+            StatusMessage = IsOnline ? $"✓ Online - {Matches.Count} matches" : "Offline";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Error: {ex.Message}";
+            HasNoMatches  = true;
+            Matches       = new ObservableCollection<MatchModel>();
+        }
+        finally
+        {
+            IsRefreshing = false;
+        }
+    }
+}
+
 // EventTimelineViewModel implementation for testing
 public class EventTimelineViewModel
 {
