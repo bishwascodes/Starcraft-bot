@@ -6,4 +6,5 @@ starcraft.zip
 starcraft
 userGamePreference.json
 .vs/
-/.github/copilot-instructions.md
+.github/copilot-instructions.md
+node_modules/
